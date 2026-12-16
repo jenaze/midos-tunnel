@@ -10,7 +10,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [feat/link-benchmark-release]
+    branches: [feat/link-benchmark-release, feat/protocol-lab]
     tags: ['v*']
 permissions:
   contents: read

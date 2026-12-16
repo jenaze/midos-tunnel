@@ -476,6 +476,9 @@ func listenCarriers(cfg *Config, accept func(*carrier)) error {
 	if n == 0 {
 		return errors.New("no listener configured")
 	}
+	if probeReady != nil {
+		probeReady()
+	}
 	return <-errCh
 }
 

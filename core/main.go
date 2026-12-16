@@ -35,6 +35,10 @@ func runExitHooks() {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "protocol-probe" {
+		probeMain()
+		return
+	}
 	// "midos-tunnel panel ..." runs the web panel; anything else is a relay
 	if len(os.Args) > 1 && os.Args[1] == "panel" {
 		panelMain(os.Args[2:])

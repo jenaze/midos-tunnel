@@ -74,6 +74,10 @@ func listenICMP(psk, bind string) (*icmpConn, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The short-lived benchmark must never change system-wide echo settings.
+	if probeICMP {
+		return &icmpConn{c: c, sendType: ipv4.ICMPTypeEchoReply, recvType: ipv4.ICMPTypeEcho, id: icmpID(psk)}, nil
+	}
 	restore, err := silenceKernelPing()
 	if err != nil {
 		_ = c.Close()
@@ -144,6 +148,9 @@ func (m *icmpConn) ReadFrom(p []byte) (int, net.Addr, error) {
 		if !ok || echo.ID != m.id {
 			continue
 		}
+		if probeICMP && (echo.Seq&0x8000 != 0) != (m.recvType == ipv4.ICMPTypeEchoReply) {
+			continue
+		}
 		return copy(p, echo.Data), src, nil
 	}
 }
@@ -153,8 +160,15 @@ func (m *icmpConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	seq := int(atomic.AddUint32(&m.seq, 1) & 0xffff)
+	if probeICMP {
+		seq &= 0x7fff
+		if m.sendType == ipv4.ICMPTypeEchoReply {
+			seq |= 0x8000
+		}
+	}
 	msg := &icmp.Message{Type: m.sendType, Code: 0,
-		Body: &icmp.Echo{ID: m.id, Seq: int(atomic.AddUint32(&m.seq, 1) & 0xffff), Data: p}}
+		Body: &icmp.Echo{ID: m.id, Seq: seq, Data: p}}
 	b, err := msg.Marshal(nil)
 	if err != nil {
 		return 0, err
