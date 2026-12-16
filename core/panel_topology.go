@@ -151,7 +151,7 @@ func checkTopology(t *topology) error {
 		}
 		return kind
 	}
-	pairs := map[string]bool{}
+	pairs := map[string][]topoLink{}
 	kernelOf := map[string]int{}
 	for _, l := range t.Links {
 		ka, okA := ids[l.A]
@@ -170,10 +170,12 @@ func checkTopology(t *topology) error {
 		if l.B < l.A {
 			key = l.B + "|" + l.A
 		}
-		if pairs[key] {
-			return fmt.Errorf("cable %s: these two servers already have a cable", l.ID)
+		for _, other := range pairs[key] {
+			if err := checkParallelLinks(l,other); err != nil {
+				return err
+			}
 		}
-		pairs[key] = true
+		pairs[key] = append(pairs[key],l)
 		if l.Kind == "kernel" {
 			k := l.A
 			if ra == "iran" {
@@ -238,4 +240,34 @@ func tailLines(s string, n int) string {
 		lines = lines[len(lines)-n:]
 	}
 	return strings.Join(lines, "\n")
+}
+
+// Parallel software tunnels need independent listeners on each host.
+func checkParallelLinks(a,b topoLink) error {
+	if a.Kind != "direct" || b.Kind != "direct" {
+		return errors.New("kernel cables require a dedicated pair")
+	}
+	if a.Port == b.Port || a.ID == b.ID || (a.Tunnel != "" && a.Tunnel == b.Tunnel) {
+		return errors.New("برای هر تونل پورت اتصال و نام جدا انتخاب کنید")
+	}
+	for _,udp := range []bool{false,true} {
+		seen := map[uint16]bool{}
+		for _,l := range []topoLink{a,b} {
+			p := l.Ports
+			if udp {
+				p = l.UDPPorts
+			}
+			ports,err := parsePortList(splitList(p))
+			if err != nil {
+				return err
+			}
+			for _,m := range ports {
+				if seen[m.local] {
+					return fmt.Errorf("پورت ورودی %d تکراری است",m.local)
+				}
+				seen[m.local] = true
+			}
+		}
+	}
+	return nil
 }

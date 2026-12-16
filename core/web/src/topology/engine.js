@@ -137,7 +137,9 @@ export function createEngine(canvas, ctx) {
     if (!a || !b) return;
     const dist = Math.hypot(a.x - b.x, a.y - b.y);
     const s = P(a.x, a.y, 6), e = P(b.x, b.y, 6);
-    const c = P((a.x + b.x) / 2, (a.y + b.y) / 2, 34 + dist * 0.2);
+    const group = topo.links.filter(x => (x.a === l.a && x.b === l.b) || (x.a === l.b && x.b === l.a));
+    const lane = group.findIndex(x => x.id === l.id);
+    const c = P((a.x + b.x) / 2, (a.y + b.y) / 2, 34 + dist * 0.2 + 88 * lane);
     const mid = { x: 0.25 * s.x + 0.5 * c.x + 0.25 * e.x, y: 0.25 * s.y + 0.5 * c.y + 0.25 * e.y };
     const sh0 = P(a.x, a.y, 0), sh1 = P(b.x, b.y, 0);
     const d = `M${s.x.toFixed(1)},${s.y.toFixed(1)} Q${c.x.toFixed(1)},${c.y.toFixed(1)} ${e.x.toFixed(1)},${e.y.toFixed(1)}`;

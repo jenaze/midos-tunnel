@@ -201,23 +201,34 @@ func serveUDPPort(pool *carrierPool, m portMap) error {
 
 	// Idle flows are closed so a client that went away does not hold a stream
 	// (and a socket on the server) forever.
+	stop := make(chan struct{})
+	defer close(stop)
 	go func() {
-		for range time.Tick(30 * time.Second) {
-			now := time.Now()
-			mu.Lock()
-			var stale []string
-			for k, f := range flows {
-				if f.idle(now) {
-					stale = append(stale, k)
-				}
-			}
-			mu.Unlock()
-			for _, k := range stale {
+		tick := time.NewTicker(30*time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-stop:
 				mu.Lock()
-				f := flows[k]
+				left := flows
+				flows = make(map[string]*udpFlow)
 				mu.Unlock()
-				if f != nil {
-					drop(k, f)
+				for _,f := range left {
+					f.close()
+				}
+				return
+			case now := <-tick.C:
+				var stale []*udpFlow
+				mu.Lock()
+				for key,f := range flows {
+					if f.idle(now) {
+						delete(flows,key)
+						stale = append(stale,f)
+					}
+				}
+				mu.Unlock()
+				for _,f := range stale {
+					f.close()
 				}
 			}
 		}
@@ -240,8 +251,8 @@ func serveUDPPort(pool *carrierPool, m portMap) error {
 				f.run(pool, m, pc, addr)
 			}(key, f, addr)
 		}
-		mu.Unlock()
 		f.touch()
+		mu.Unlock()
 		p := make([]byte, n)
 		copy(p, buf[:n])
 		select {

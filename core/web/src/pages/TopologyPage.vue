@@ -132,7 +132,8 @@ function addLink(aId, bId) {
   const ra = role(a), rb = role(b);
   if (ra === 'none' || rb === 'none') { toast(t('سرور مادر نقش «فقط مدیر» دارد؛ برای تانل‌کشی با خودش، نقشش را ایران یا خارج کنید'), 'err'); return; }
   if (ra === rb) { toast(t('دو سر کابل باید یکی ایران و دیگری خارج باشد'), 'err'); return; }
-  if (topo.links.some((l) => (l.a === aId && l.b === bId) || (l.a === bId && l.b === aId))) { toast(t('این دو سرور از قبل کابل دارند'), 'err'); return; }
+  const peers = topo.links.filter(l => (l.a === aId && l.b === bId) || (l.a === bId && l.b === aId));
+  if (peers.length && (cableKind.value === 'kernel' || peers.some(l => l.kind === 'kernel'))) { toast(t('این دو سرور از قبل کابل دارند'), 'err'); return; }
   const kh = ra === 'kharej' ? a : b;
   if (cableKind.value === 'kernel' && topo.links.some((l) => l.kind === 'kernel' && (l.a === kh.id || l.b === kh.id))) {
     toast(t('هر سرور خارج فقط با یک سرور ایران تانل کرنلی می‌سازد'), 'err');
@@ -143,6 +144,14 @@ function addLink(aId, bId) {
   const l = cableKind.value !== 'kernel'
     ? { id: uid('l'), a: ia, b: kb, kind: 'direct', transport: 'tls', port: 443, ports: '443', udp_ports: '', reverse: cableKind.value === 'reverse', preset: 'balance', carriers: 2 }
     : { id: uid('l'), a: ia, b: kb, kind: 'kernel', mode: 'esp', ports: '443', udp_ports: '' };
+  if (peers.length) {
+    const used = new Set(peers.map(x => Number(x.port)));
+    let port = 44000;
+    while (used.has(port) && port < 65535) port++;
+    l.port = port;
+    l.ports = '';
+    toast('برای مقایسه، پورت ورودی مجزا برای تونل جدید وارد کنید');
+  }
   topo.links.push(l);
   select({ type: 'link', id: l.id });
   changed();

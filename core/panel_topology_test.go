@@ -19,6 +19,18 @@ func validTopo() topology {
 	}
 }
 
+func TestParallelSoftwareLinks(t *testing.T) {
+	x := validTopo()
+	x.Links = append(x.Links,topoLink{ID:"l2",A:"self",B:"k1",Kind:"direct",Port:55000,Ports:"65534-65535"})
+	if err := checkTopology(&x); err != nil {
+		t.Fatal(err)
+	}
+	x.Links[1].Ports = "442-444"
+	if checkTopology(&x) == nil {
+		t.Fatal("overlapping listeners allowed")
+	}
+}
+
 func TestCheckTopology(t *testing.T) {
 	ok := validTopo()
 	if err := checkTopology(&ok); err != nil {
