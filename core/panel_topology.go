@@ -247,6 +247,9 @@ func checkParallelLinks(a,b topoLink) error {
 	if a.Kind != "direct" || b.Kind != "direct" {
 		return errors.New("kernel cables require a dedicated pair")
 	}
+	if a.Port < 1 || b.Port < 1 || a.Port > 65535 || b.Port > 65535 {
+		return errors.New("برای مقایسه، پورت اتصال هر دو تونل را صریح وارد کنید")
+	}
 	if a.Port == b.Port || a.ID == b.ID || (a.Tunnel != "" && a.Tunnel == b.Tunnel) {
 		return errors.New("برای هر تونل پورت اتصال و نام جدا انتخاب کنید")
 	}
