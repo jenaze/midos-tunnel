@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 version=${VERSION#v}
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
+[[ "$version" == 0.0.0-preview || "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
 for f in install.sh uninstall.sh Midos-tunnel.sh; do bash -n "$f"; done
 mkdir -p dist
 cp install.sh uninstall.sh Midos-tunnel.sh LICENSE dist/
@@ -28,6 +28,7 @@ SETUP
   bash -n setup.sh
   chmod +x setup.sh
   tar czf ../bundle.tar.gz --transform="s,^,midos-$version/," *
+  tar tzf ../bundle.tar.gz | grep -Fx "midos-$version/setup.sh"
   mv ../bundle.tar.gz "midos-$version-linux.tar.gz"
   sha256sum "midos-$version-linux.tar.gz" > "midos-$version-linux.tar.gz.sha256"
 )
