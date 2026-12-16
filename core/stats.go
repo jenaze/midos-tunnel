@@ -181,10 +181,44 @@ func pipeCounted(user, svc io.ReadWriteCloser, c *counters, stall time.Duration)
 	c.total.Add(1)
 	c.active.Add(1)
 	defer c.active.Add(-1)
-	done := make(chan struct{}, 2)
-	go func() { _, _ = io.Copy(stallGuard(countWriter{svc, &c.up}, svc, stall), user); done <- struct{}{} }()
-	go func() { _, _ = io.Copy(stallGuard(countWriter{user, &c.down}, user, stall), svc); done <- struct{}{} }()
-	<-done
+	done := make(chan *atomic.Uint64, 2)
+	var upProgress, downProgress atomic.Uint64
+	copySide := func(dst,src io.ReadWriteCloser, bytes,progress *atomic.Uint64) {
+		_, err := io.Copy(stallGuard(countWriter{countWriter{dst,bytes},progress},dst,stall),src)
+		half,ok := dst.(interface{ CloseWrite() error })
+		if err == nil && ok && half.CloseWrite() == nil {
+			if bytes == &c.up {
+				done <- &downProgress
+			} else {
+				done <- &upProgress
+			}
+			return
+		}
+		done <- nil
+	}
+	go copySide(svc,user,&c.up,&upProgress)
+	go copySide(user,svc,&c.down,&downProgress)
+	if progress := <-done; progress != nil {
+		if stall <= 0 {
+			stall = defaultStall
+		}
+		last := progress.Load()
+		tick := time.NewTicker(stall)
+		defer tick.Stop()
+	wait:
+		for {
+			select {
+			case <-done:
+				break wait
+			case <-tick.C:
+				current := progress.Load()
+				if current == last {
+					break wait
+				}
+				last = current
+			}
+		}
+	}
 	_ = user.Close()
 	_ = svc.Close()
 }

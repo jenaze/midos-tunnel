@@ -21,6 +21,7 @@ import (
 type session struct {
 	*smux.Session
 	c *carrier
+	penalty atomic.Int64
 }
 
 // carrierPool keeps a few long-lived carriers open and hands out streams.
@@ -153,11 +154,26 @@ func newSession(cfg *Config, c *carrier) (*session, error) {
 		return nil, err
 	}
 	stats.addCarrier(c)
+	s := &session{Session: ns, c: c}
 	go func() {
-		<-ns.CloseChan()
-		stats.removeCarrier(c)
+		defer stats.removeCarrier(c)
+		ticker := time.NewTicker(2*time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ns.CloseChan():
+				return
+			case <-ticker.C:
+				link := c.link()
+				if link.known && link.RTTms > 0 {
+					// Bound the RTT bias so a fast but busy path cannot take every stream.
+					ms := min(int64(link.RTTms + link.RTTVar), 250)
+					s.penalty.Store((3*s.penalty.Load()+ms+2)/4)
+				}
+			}
+		}
 	}()
-	return &session{Session: ns, c: c}, nil
+	return s, nil
 }
 
 func (p *carrierPool) addAccepted(s *session) {
@@ -182,7 +198,15 @@ func (p *carrierPool) acceptedStream() (*smux.Stream, error) {
 		ready := p.ready
 		var s *session
 		if len(live) > 0 {
-			s = live[int(p.next.Add(1)%uint64(len(live)))]
+			start := int(p.next.Add(1)%uint64(len(live)))
+			s = live[start]
+			best := s.loadScore()
+			for i := 1; i < len(live); i++ {
+				candidate := live[(start+i)%len(live)]
+				if score := candidate.loadScore(); score < best {
+					s, best = candidate, score
+				}
+			}
 		}
 		p.mu.Unlock()
 
@@ -381,7 +405,7 @@ func (p *carrierPool) bestReady(start int) *smux.Stream {
 	for i := range p.slots {
 		idx := (start+i)%len(p.slots)
 		if s := p.slots[idx]; s != nil && !s.IsClosed() {
-			if n := s.NumStreams(); n < count {
+			if n := s.loadScore(); n < count {
 				best, count = idx, n
 			}
 		}
@@ -401,6 +425,10 @@ func (p *carrierPool) bestReady(start int) *smux.Stream {
 		}
 	}
 	return nil
+}
+
+func (s *session) loadScore() int {
+	return 20*s.NumStreams() + int(s.penalty.Load())
 }
 
 func drainSession(old *session) {
