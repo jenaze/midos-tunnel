@@ -145,11 +145,14 @@ func (s *tunnelStats) snapshot(cfg *Config) statsDoc {
 
 // serveStats runs the status endpoint if one is configured. A failure here is
 // logged and otherwise ignored: losing the statistics must never stop relaying.
-func serveStats(cfg *Config) {
+func serveStats(cfg *Config, pools ...*carrierPool) {
 	if cfg.StatsListen == "" {
 		return
 	}
 	mux := http.NewServeMux()
+	if len(pools) > 0 {
+		mux.HandleFunc("POST /link-test", pools[0].linkTest)
+	}
 	mux.HandleFunc("/stats", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(stats.snapshot(cfg))

@@ -19,6 +19,36 @@ const host = ref('');
 const ports = ref([{ port: '', transport: 'tls' }]);
 const pick = ref('');
 const tunnels = ref([]);
+const choices = ref([]);
+const selected = ref([]);
+const size = ref(2);
+const active = ref('');
+const rows = ref([]);
+const stopped = ref(false);
+const ranking = computed(() => {
+  const valid = rows.value.filter(x => x.rtt > 0 && x.upload > 0 && x.download > 0);
+  const low = Math.min(...valid.map(x => x.rtt));
+  const up = Math.max(...valid.map(x => x.upload));
+  const down = Math.max(...valid.map(x => x.download));
+  return valid.map(x => ({ ...x, score: 40*low/x.rtt + 30*x.upload/up + 30*x.download/down }))
+    .sort((a,b) => b.score-a.score);
+});
+async function compareLinks() {
+  rows.value = [];
+  stopped.value = false;
+  try {
+    for (const item of choices.value.filter(x => selected.value.includes(x.key))) {
+      if (stopped.value) break;
+      active.value = item.label;
+      try {
+        const data = await api('POST','/api/link-test',{id:item.id || '',link:item.link || '',size:size.value});
+        rows.value.push({label:item.label,...data});
+      } catch (e) {
+        rows.value.push({label:item.label,error:e.message || String(e)});
+      }
+    }
+  } finally { active.value = ''; }
+}
 const from = ref('self');
 const sources = ref([]); // fleet servers the test can run from
 const cables = ref([]); // tunnels between two other servers
@@ -73,11 +103,20 @@ const maxRtt = computed(() => Math.max(1, ...probes.value.filter((p) => p.reacha
 onMounted(async () => {
   try {
     const ts = await api('GET', '/api/tunnels');
+    choices.value = ts.filter(x => x.config?.mode === 'client' && x.config.stats_listen)
+      .map(x => ({key:'local:'+x.id,id:x.id,label:x.id + ' · ' + (x.config.endpoints?.[0]?.server || x.config.server || 'Reverse')}));
     tunnels.value = ts.filter((t) => { const c = t.config || {}; return (c.endpoints && c.endpoints.length) || c.server; }).map((t) => t.id);
   } catch (_) { /* the picker is optional */ }
   try {
     const f = await api('GET', '/api/fleet');
     const byId = Object.fromEntries(f.nodes.map((n) => [n.id, n]));
+    for (const l of f.links || []) {
+      const a = byId[l.a], b = byId[l.b];
+      if (!a || !b || !l.tunnel || l.kind !== 'direct') continue;
+      const src = a.role === 'iran' || a.kind === 'iran' ? a : b;
+      if (src.kind !== 'iran') continue;
+      choices.value.push({key:'remote:'+l.id,link:l.id,label:nodeName(a)+' ↔ '+nodeName(b)+' · '+l.tunnel+' · '+l.transport});
+    }
     sources.value = f.nodes.filter((n) => n.kind !== 'self' && n.state === 'ready').map((n) => ({ id: n.id, name: nodeName(n) }));
     cables.value = (f.links || []).filter((l) => l.tunnel && byId[l.a] && byId[l.b] && byId[l.a].kind !== 'self' && byId[l.b].kind !== 'self')
       .map((l) => {
@@ -94,6 +133,31 @@ onMounted(async () => {
 <template>
   <div>
     <PageHead :title="$t('تست مسیر')" tag="PATH TEST // REACHABILITY" />
+    <section class="card link-compare" dir="rtl">
+      <h2>مقایسهٔ واقعی تونل‌ها</h2>
+      <p>تونل‌های یک جفت سرور را انتخاب کنید. هر دو سمت باید به‌روز باشند. آپلود از کلاینت به سرور است. آزمون‌ها به‌ترتیب اجرا می‌شوند و ممکن است موقتاً روی ترافیک اثر بگذارند.</p>
+      <p v-if="!choices.length">تونل کلاینت با آمار فعال یا لینک نرم‌افزاری مدیریت‌شده پیدا نشد.</p>
+      <label v-for="c in choices" :key="c.key">
+        <input type="checkbox" v-model="selected" :disabled="!!active" :value="c.key"> <bdi>{{ c.label }}</bdi>
+      </label>
+      <div class="row-wrap">
+        <select v-model="size" :disabled="!!active" aria-label="حجم هر جهت">
+          <option v-for="(n,i) in [8,64,256]" :key="n" :value="i+1">{{n}} MiB در هر جهت</option>
+        </select>
+        <button class="btn primary" :disabled="!!active || !selected.length" @click="compareLinks">شروع مقایسه · {{ 2*[8,64,256][size-1]*selected.length }} MiB</button>
+        <button v-if="active" class="btn" @click="stopped=true">توقف بعد از این تست</button>
+      </div>
+      <p aria-live="polite" v-if="active">در حال سنجش {{active}} …</p>
+      <p v-for="r in rows.filter(x=>x.error)" :key="r.label">{{r.label}} — {{r.error}}</p>
+      <template v-if="ranking.length">
+        <strong v-if="!active && ranking.length>1">بهترین نتیجهٔ موفق · {{ranking[0].label}}</strong>
+        <p>امتیاز نسبی از ۱۰۰ بر اساس میانهٔ ۹ پینگ (۴۰٪)، دانلود (۳۰٪) و آپلود (۳۰٪) روی یک جریان</p>
+        <div class="link-scroll"><table>
+          <thead><tr><th>تونل</th><th>پینگ ms</th><th>دانلود Mbps</th><th>آپلود Mbps</th><th>امتیاز</th></tr></thead>
+          <tbody><tr v-for="r in ranking" :key="r.label"><td>{{r.label}}</td><td>{{r.rtt.toFixed(2)}}</td><td>{{r.download.toFixed(1)}}</td><td>{{r.upload.toFixed(1)}}</td><td>{{r.score.toFixed(1)}}</td></tr></tbody>
+        </table></div>
+      </template>
+    </section>
     <div class="card">
       <FormField :label="$t('سرور مقصد')">
         <div class="row-wrap">
@@ -153,6 +217,14 @@ onMounted(async () => {
 </template>
 
 <style>
+.link-compare { display:grid; gap:14px; margin-bottom:18px; min-width:0; grid-template-columns:minmax(0,1fr); }
+.link-compare label { display:flex; gap:10px; align-items:center; overflow-wrap:anywhere; }
+.link-compare input { width:auto; }
+.link-compare strong { color:#38d9ae; }
+.link-scroll { overflow:auto; }
+.link-scroll table { width:100%; text-align:right; white-space:nowrap; }
+.link-scroll td,.link-scroll th { padding:10px; }
+
 .row-wrap { display: flex; gap: 8px; flex-wrap: wrap; }
 .row-wrap > input { flex: 1 1 220px; }
 .row-wrap > select { flex: 0 1 220px; }

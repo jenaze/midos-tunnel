@@ -1,0 +1,58 @@
+name: Midos release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version e.g. 2.7.0'
+        required: true
+      draft:
+        description: Create draft GitHub release
+        type: boolean
+        default: false
+  push:
+    branches: [feat/link-benchmark-release]
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: core/web/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - run: npm ci && npm run build
+        working-directory: core/web
+      - run: go test -timeout 8m ./...
+        working-directory: core
+      - run: bash scripts/package.sh
+        env:
+          VERSION: ${{ inputs.version || (github.ref_type == 'tag' && github.ref_name) || '0.0.0-preview' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: midos-linux
+          path: dist/*
+          if-no-files-found: error
+  draft:
+    needs: package
+    if: inputs.draft || github.ref_type == 'tag'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: midos-linux
+          path: dist
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version || github.ref_name }}
+        run: gh release create "v${VERSION#v}" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --generate-notes

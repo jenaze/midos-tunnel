@@ -487,6 +487,7 @@ func (s *panelServer) routes() http.Handler {
 	mux.HandleFunc("POST "+b+"/api/settings/telegram", s.authed(s.handleTelegramSettings))
 	mux.HandleFunc("POST "+b+"/api/settings/telegram/test", s.authed(s.handleTelegramTest))
 	mux.HandleFunc("POST "+b+"/api/settings/alerts", s.authed(s.handleAlertSettings))
+	mux.HandleFunc("POST "+b+"/api/link-test", s.authed(s.handleLinkTest))
 	mux.HandleFunc("POST "+b+"/api/benchmark", s.authed(s.handleBenchmark))
 	mux.HandleFunc("GET "+b+"/api/usage", s.authed(s.handleUsage))
 	mux.HandleFunc("POST "+b+"/api/usage/limit", s.authed(s.handleUsageLimit))

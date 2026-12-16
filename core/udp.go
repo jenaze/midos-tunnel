@@ -48,11 +48,20 @@ func writeUDPHeader(w io.Writer, port uint16) error {
 
 // writeFrame sends one datagram as a single write, so it is never interleaved
 // with another writer's bytes.
+var frameBuffers = sync.Pool{New: func() any { return new([2048]byte) }}
+
 func writeFrame(w io.Writer, p []byte) error {
 	if len(p) > maxDatagram {
 		return errDatagramTooLarge
 	}
-	buf := make([]byte, 2+len(p))
+	var buf []byte
+	if len(p) <= 2046 {
+		b := frameBuffers.Get().(*[2048]byte)
+		defer frameBuffers.Put(b)
+		buf = b[:2+len(p)]
+	} else {
+		buf = make([]byte,2+len(p))
+	}
 	binary.BigEndian.PutUint16(buf, uint16(len(p)))
 	copy(buf[2:], p)
 	_, err := w.Write(buf)

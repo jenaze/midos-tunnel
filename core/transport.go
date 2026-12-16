@@ -129,8 +129,7 @@ func dialCarrier(cfg *Config, ep Endpoint) (*carrier, error) {
 			_ = pc.Close()
 			return nil, err
 		}
-		_ = s.SetMtu(dnsMTU)
-		tuneKCP(cfg, s)
+		tuneKCP(cfg, s, dnsMTU)
 		if _, err := s.Write([]byte{dialerHello}); err != nil {
 			_ = s.Close()
 			_ = pc.Close()
@@ -169,7 +168,7 @@ func dialAuthenticated(cfg *Config, good *atomic.Int32) (*carrier, error) {
 	if len(eps) == 0 {
 		return nil, errors.New("no endpoint configured")
 	}
-	tries := 2
+	tries := 1
 	if len(eps) == 1 {
 		// some networks reset a random share of handshakes; with nowhere else
 		// to go, one unlucky reset should not fail the user's connection
@@ -430,8 +429,7 @@ func listenCarriers(cfg *Config, accept func(*carrier)) error {
 				if err != nil {
 					return err
 				}
-				_ = s.SetMtu(dnsMTU)
-				tuneKCP(cfg, s)
+				tuneKCP(cfg, s, dnsMTU)
 				go func() {
 					if readDialerHello(s) != nil {
 						_ = s.Close()
@@ -511,7 +509,7 @@ func kcpBlock(psk string) kcp.BlockCrypt {
 	return b
 }
 
-func tuneKCP(cfg *Config, s *kcp.UDPSession) {
+func tuneKCP(cfg *Config, s *kcp.UDPSession, override ...int) {
 	s.SetStreamMode(true)
 	s.SetWriteDelay(false)
 	// fast mode: 20 ms internal clock, fast resend after 2 duplicate ACKs, no
@@ -520,7 +518,13 @@ func tuneKCP(cfg *Config, s *kcp.UDPSession) {
 	t := cfg.tune()
 	s.SetNoDelay(1, 20, t.kcpResend, 1)
 	s.SetWindowSize(t.kcpWindow, t.kcpWindow)
-	s.SetMtu(1350)
+	mtu := 1350
+	if len(override) > 0 {
+		mtu = override[0]
+	}
+	if !s.SetMtu(mtu) {
+		log.Printf("KCP rejected MTU %d", mtu)
+	}
 	s.SetACKNoDelay(true)
 	_ = s.SetReadBuffer(4 << 20)
 	_ = s.SetWriteBuffer(4 << 20)

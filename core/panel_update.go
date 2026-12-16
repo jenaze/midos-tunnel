@@ -28,11 +28,11 @@ import (
 // often slow or unreachable while one of these jsDelivr hosts still answers.
 // Variables so tests can point them elsewhere.
 var (
-	updateBase    = "https://github.com/1Rootzen/midos-tunnel/releases/latest/download"
+	updateBase    = "https://github.com/jenaze/midos-tunnel/releases/latest/download"
 	updateMirrors = []string{"https://gcore.jsdelivr.net", "https://testingcf.jsdelivr.net", "https://cdn.jsdelivr.net", "https://fastly.jsdelivr.net"}
 )
 
-const updateRepo = "1Rootzen/midos-tunnel"
+const updateRepo = "jenaze/midos-tunnel"
 
 func mirrorBase(mirror, ref string) string { return mirror + "/gh/" + updateRepo + "@" + ref }
 

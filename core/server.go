@@ -66,7 +66,7 @@ func runReverseServer(cfg *Config, allowed, allowedUDP map[uint16]string) error 
 				if err != nil {
 					stats.setError(err)
 					log.Printf("carrier: %v (retrying in %s)", err, backoff)
-					time.Sleep(backoff)
+					time.Sleep(backoff/2 + time.Duration(time.Now().UnixNano()%int64(backoff/2)))
 					backoff = min(backoff*2, 30*time.Second)
 					continue
 				}
@@ -164,6 +164,10 @@ func handleStream(cfg *Config, st *smux.Stream, allowed, allowedUDP map[uint16]s
 	}
 	_ = st.SetReadDeadline(time.Time{})
 
+	if kind == kindLinkTest {
+		serveLinkTest(st)
+		return
+	}
 	if kind == kindUDP {
 		dst, ok := allowedUDP[port]
 		if !ok {

@@ -2,7 +2,7 @@
 # ============================================================================
 #  Midos Tunnel - one-line installer
 #
-#      bash <(curl -fsSL https://github.com/1Rootzen/midos-tunnel/releases/latest/download/install.sh)
+#      bash <(curl -fsSL https://github.com/jenaze/midos-tunnel/releases/latest/download/install.sh)
 #
 #  Installs everything the panel and its tunnels need, without asking anything:
 #  system packages, the midos-tunnel binary (checksum-verified, from the latest
@@ -24,7 +24,7 @@
 # ============================================================================
 set -uo pipefail
 
-REPO="1Rootzen/midos-tunnel"
+REPO="jenaze/midos-tunnel"
 # the release this installer was published with: its files are mirrored on
 # jsDelivr under the dist-vX.Y.Z tag, the fallback when GitHub is out of reach
 DIST_VERSION="2.6.9"
@@ -256,7 +256,9 @@ command -v apt-get > /dev/null 2>&1 || command -v dnf > /dev/null 2>&1 || comman
 # which serves each release's files from its dist-vX.Y.Z tag in this repo -
 # from inside Iran GitHub is often slow or unreachable while one of these
 # jsDelivr hosts still answers (which one depends on the network).
-if [[ -n "${MIDOS_MIRROR:-}" ]]; then
+if [[ -n "${MIDOS_BUNDLE:-}" ]]; then
+    SOURCES=("file://${MIDOS_BUNDLE}") REL="local bundle"
+elif [[ -n "${MIDOS_MIRROR:-}" ]]; then
     SOURCES=("${MIDOS_MIRROR%/}") REL="mirror"
 else
     if [[ -n "${MIDOS_VERSION:-}" ]]; then

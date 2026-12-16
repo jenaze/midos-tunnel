@@ -26,6 +26,7 @@ import (
 const (
 	kindTCP = iota
 	kindUDP
+	kindLinkTest
 )
 
 // writeTCPOpen opens a TCP stream, with the user's address when there is one.
@@ -71,6 +72,9 @@ func readStreamOpen(r io.Reader) (kind int, port uint16, user *net.TCPAddr, err 
 		return
 	}
 	n := 4
+	if port == 0 && fam[0] == 0 {
+		return kindLinkTest, 0, nil, nil
+	}
 	switch fam[0] {
 	case 4:
 	case 6:

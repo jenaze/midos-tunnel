@@ -156,7 +156,7 @@ SYS_TUNNELS="tunl0 sit0 ip6tnl0 ip6gre0 gre0 ip6_vti0 erspan0"
 # Free edition: no licence check. The backup-path helper and the deep
 # uninstaller are still downloaded from here.
 # release assets (midos-tunnel, midos-tunnel-arm64, Midos-tunnel.sh, uninstall.sh)
-DOWNLOAD_BASE="https://github.com/1Rootzen/midos-tunnel/releases/latest/download"
+DOWNLOAD_BASE="https://github.com/jenaze/midos-tunnel/releases/latest/download"
 
 # ──────────────────── LOGO ────────────────────
 
