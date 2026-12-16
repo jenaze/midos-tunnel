@@ -237,7 +237,7 @@ func (w *probeOutput) Write(b []byte)(int,error){
 func runProbeWorker(ctx context.Context,e fleetEnd,p probeSpec,ready chan struct{}) string {
 	input,_:=json.Marshal(p)
 	w:=&probeOutput{ready:ready}
-	err:=e.ex.Run(ctx,"exec "+remoteBin+" protocol-probe",bytes.NewReader(input),w)
+	err:=e.ex.Run(ctx,"exec "+remoteBin+" --protocol-probe",bytes.NewReader(input),w)
 	if err!=nil && !strings.Contains(w.String(),"PROBE ") {return "worker"}
 	return strings.TrimSpace(w.String())
 }

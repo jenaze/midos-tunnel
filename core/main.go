@@ -35,7 +35,7 @@ func runExitHooks() {
 }
 
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == "protocol-probe" {
+	if len(os.Args) == 2 && os.Args[1] == "--protocol-probe" {
 		probeMain()
 		return
 	}

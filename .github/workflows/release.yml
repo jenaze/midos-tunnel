@@ -36,6 +36,29 @@ jobs:
       - run: bash scripts/package.sh
         env:
           VERSION: ${{ inputs.version || (github.ref_type == 'tag' && github.ref_name) || '0.0.0-preview' }}
+      - name: Verify packaged protocol probe on loopback
+        run: |
+          python3 - <<'PY'
+          import json, secrets, socket, subprocess
+          with socket.socket() as sock:
+              sock.bind(('127.0.0.1', 0))
+              port = sock.getsockname()[1]
+          args = ['dist/midos-tunnel', '--protocol-probe']
+          spec = dict(Protocol='tcp', Peer='127.0.0.1', Secret=secrets.token_hex(32), Port=port, Size=1)
+          with subprocess.Popen(args, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as server:
+              try:
+                  server.stdin.write(json.dumps(dict(spec, Listen=True))+'\n')
+                  server.stdin.flush()
+                  assert server.stdout.readline().strip() == 'PROBE ready'
+                  out = subprocess.check_output(args, text=True, input=json.dumps(spec), timeout=30)
+                  assert out.startswith('PROBE result ')
+                  result = json.loads(out.removeprefix('PROBE result '))
+                  assert all(result[k] > 0 for k in ['rtt','upload','download'])
+                  assert server.wait(timeout=10) == 0
+              finally:
+                  if server.poll() is None:
+                      server.kill()
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: midos-linux

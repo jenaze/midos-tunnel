@@ -63,8 +63,8 @@ async function runLab(single = '') {
   }
 }
 function exportLab() {
-  const lines=[['protocol','port','rtt_ms','download_mbps','upload_mbps','score','error']];
-  for (const r of [...report.value.ranked,...report.value.failed]) lines.push([r.name,r.port||'',r.rtt,r.download,r.upload,r.score,r.error]);
+  const lines=[['source_to_destination','date','MiB_each_direction','protocol','port','rtt_ms','download_mbps','upload_mbps','score','error']];
+  for (const r of [...report.value.ranked,...report.value.failed]) lines.push([report.value.label,report.value.when,report.value.volume,r.name,r.port||'',r.rtt,r.download,r.upload,r.score,r.error]);
   const csv=lines.map(row=>row.map(v=>'"'+String(v??'').replace(/^[=+@-]/,"'const TCP_TRANSPORTS").replaceAll('"','""')+'"').join(',')).join('\r\n');
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
