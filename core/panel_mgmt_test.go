@@ -10,6 +10,7 @@ import (
 	"encoding/pem"
 	"math/big"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -20,8 +21,10 @@ func TestAuditTrail(t *testing.T) {
 	p.login(testPassword)
 	// make an auditable change
 	cfg := map[string]any{"mode": "client", "psk": testPSK,
-		"endpoints": []map[string]string{{"transport": "tcp", "server": "1.2.3.4:443"}}, "ports": []string{"443"}}
-	p.do("POST", "/api/tunnels", map[string]any{"name": "a1", "config": cfg}, true)
+		"endpoints": []map[string]string{{"transport": "tcp", "server": "1.2.3.4:443"}}, "ports": []string{strconv.Itoa(freePort(t))}}
+	if w := p.do("POST", "/api/tunnels", map[string]any{"name": "a1", "config": cfg}, true); w.Code != 200 {
+		t.Fatalf("create before audit: HTTP %d: %s", w.Code, w.Body.String())
+	}
 
 	var entries []auditEntry
 	_ = json.NewDecoder(p.do("GET", "/api/audit", nil, false).Body).Decode(&entries)
