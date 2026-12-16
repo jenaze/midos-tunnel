@@ -186,7 +186,8 @@ func pipeCounted(user, svc io.ReadWriteCloser, c *counters, stall time.Duration)
 	copySide := func(dst,src io.ReadWriteCloser, bytes,progress *atomic.Uint64) {
 		_, err := io.Copy(stallGuard(countWriter{countWriter{dst,bytes},progress},dst,stall),src)
 		half,ok := dst.(interface{ CloseWrite() error })
-		if err == nil && ok && half.CloseWrite() == nil {
+		// smux.WriteTo may report the peer's FIN as io.EOF.
+		if (err == nil || err == io.EOF) && ok && half.CloseWrite() == nil {
 			if bytes == &c.up {
 				done <- &downProgress
 			} else {
