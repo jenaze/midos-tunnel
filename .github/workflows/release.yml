@@ -10,11 +10,26 @@ on:
         type: boolean
         default: false
   push:
-    branches: [feat/link-benchmark-release, feat/protocol-lab]
+    branches: [feat/link-benchmark-release, feat/protocol-lab, fix/reliability-review]
     tags: ['v*']
 permissions:
   contents: read
 jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - run: go vet ./...
+        working-directory: core
+      - run: go test -race -timeout 12m ./...
+        working-directory: core
+      - run: shellcheck --severity=error install.sh uninstall.sh Midos-tunnel.sh scripts/package.sh
+        if: always()
   package:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -65,7 +80,7 @@ jobs:
           path: dist/*
           if-no-files-found: error
   draft:
-    needs: package
+    needs: [package, verify]
     if: inputs.draft || github.ref_type == 'tag'
     permissions:
       contents: write
