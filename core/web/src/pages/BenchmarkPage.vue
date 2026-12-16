@@ -14,6 +14,65 @@ import AppIcon from '../components/AppIcon.vue';
 // through and how fast, before committing to a transport. It runs from this
 // server or from one of the fleet's; a tunnel the designer built between two
 // other servers is tested from the end that dials, toward the other.
+const defaults = { tcp:45101,tls:45102,ws:45103,stealth:45104,grpc:45105,ssh:45106,kcp:45107,quic:45108,dns:45109,icmp:0,gre:45111,fou:45112,esp:45113,espudp:45114,ipsec:45115 };
+const protocols = Object.keys(defaults);
+const labNodes = ref([]);
+const source = ref('');
+const destination = ref('');
+const labSize = ref(1);
+const labPorts = ref({...defaults});
+const enabled = ref([...protocols]);
+const report = ref(null);
+const current = ref('');
+const cancelLab = ref(false);
+const invalidPorts = computed(() => enabled.value.some(k => k!=='icmp' && (!Number.isInteger(labPorts.value[k]) || labPorts.value[k]<1 || labPorts.value[k]>65535)));
+const labBusy = computed(()=>!!current.value);
+function labName(id) { return labNodes.value.find(n=>n.id===id)?.label || id; }
+function makeReport(list) {
+  const valid = list.filter(x=>x.rtt>0 && x.upload>0 && x.download>0);
+  if (!valid.length) return { ranked:[],failed:list };
+  const winner = (key,sign) => [...valid].sort((a,b)=>sign*(a[key]-b[key]))[0];
+  const ping = winner('rtt',1), down = winner('download',-1), up = winner('upload',-1);
+  const ranked = valid.map(x=>({...x,score:40*ping.rtt/x.rtt+30*x.download/down.download+30*x.upload/up.upload})).sort((a,b)=>b.score-a.score);
+  return { ranked, failed:list.filter(x=>!valid.includes(x)), ping,down,up };
+}
+async function runLab(single = '') {
+  if (labBusy.value || active.value || running.value || !source.value || !destination.value || source.value===destination.value || !enabled.value.length || invalidPorts.value) return;
+  const keys = single ? [single] : protocols.filter(k=>enabled.value.includes(k));
+  const signature = JSON.stringify([source.value,destination.value,labSize.value]);
+  const list = single && report.value?.signature===signature ? report.value.list.filter(x=>x.key!==single) : [];
+  const label = labName(source.value)+' → '+labName(destination.value);
+  const volume = [8,64,256][labSize.value-1];
+  cancelLab.value=false;
+  report.value=null;
+  try {
+    for (const [i,key] of keys.entries()) {
+      if (cancelLab.value) break;
+      const port=labPorts.value[key];
+      current.value=(i+1)+' / '+keys.length+' · '+key.toUpperCase();
+      const item={key,name:key.toUpperCase(),port};
+      try {
+        const data=await api('POST','/api/protocol-probe',{from:source.value,to:destination.value,protocol:key,port,size:labSize.value});
+        if (!(data.rtt>0 && data.download>0 && data.upload>0)) throw new Error('نتیجه ناقص');
+        list.push({...item,...data});
+      } catch(e) { list.push({...item,error:e.message || String(e)}); }
+    }
+  } finally {
+    current.value='';
+    report.value={label,volume,signature,list,aborted:cancelLab.value,when:new Date().toLocaleString('fa-IR'),...makeReport(list)};
+  }
+}
+function exportLab() {
+  const lines=[['protocol','port','rtt_ms','download_mbps','upload_mbps','score','error']];
+  for (const r of [...report.value.ranked,...report.value.failed]) lines.push([r.name,r.port||'',r.rtt,r.download,r.upload,r.score,r.error]);
+  const csv=lines.map(row=>row.map(v=>'"'+String(v??'').replace(/^[=+@-]/,"'const TCP_TRANSPORTS").replaceAll('"','""')+'"').join(',')).join('\r\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
+  a.download='midos-protocols-'+Date.now()+'.csv';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+
 const TCP_TRANSPORTS = ['tls', 'ws', 'tcp', 'stealth', 'grpc'];
 const host = ref('');
 const ports = ref([{ port: '', transport: 'tls' }]);
@@ -109,6 +168,9 @@ onMounted(async () => {
   } catch (_) { /* the picker is optional */ }
   try {
     const f = await api('GET', '/api/fleet');
+    labNodes.value=f.nodes.filter(n=>n.state==='ready' || n.kind==='self').map(n=>({id:n.id,role:n.role,label:nodeName(n)}));
+    source.value=(labNodes.value.find(n=>n.role==='iran') || labNodes.value[0])?.id || '';
+    destination.value=(labNodes.value.find(n=>n.role==='kharej' && n.id!==source.value) || labNodes.value.find(n=>n.id!==source.value))?.id || '';
     const byId = Object.fromEntries(f.nodes.map((n) => [n.id, n]));
     for (const l of f.links || []) {
       const a = byId[l.a], b = byId[l.b];
@@ -133,6 +195,66 @@ onMounted(async () => {
 <template>
   <div>
     <PageHead :title="$t('تست مسیر')" tag="PATH TEST // REACHABILITY" />
+    <section class="card link-compare lab" dir="rtl">
+      <h2>پیدا کردن بهترین پروتکل</h2>
+      <p>با یک کلیک، پروتکل‌های انتخابی به‌ترتیب از مبدأ به مقصد سنجیده می‌شوند. هر دو سرور باید در بخش سرورها آماده و به‌روز باشند.</p>
+      <div class="lab-grid">
+        <label>مبدأ
+          <select v-model="source" :disabled="labBusy"><option value="">انتخاب مبدأ</option><option v-for="n in labNodes" :key="n.id" :value="n.id">{{n.label}}</option></select>
+        </label>
+        <label>مقصد
+          <select v-model="destination" :disabled="labBusy"><option value="">انتخاب مقصد</option><option v-for="n in labNodes" :key="n.id" :value="n.id" :disabled="source===n.id">{{n.label}}</option></select>
+        </label>
+        <label>حجم در هر جهت
+          <select v-model="labSize" :disabled="labBusy"><option v-for="(n,i) in [8,64,256]" :value="i+1" :key="n">{{n}} MiB</option></select>
+        </label>
+      </div>
+      <p v-if="labNodes.length<2">ابتدا دو سرور را در بخش مدیریت سرورها آماده کنید.</p>
+      <div class="row-wrap">
+        <button class="btn" :disabled="labBusy" @click="enabled=[...protocols]">انتخاب همه</button>
+        <button class="btn" :disabled="labBusy" @click="enabled=[]">پاک کردن انتخاب</button>
+        <button class="btn" :disabled="labBusy" @click="labPorts={...defaults}">پورت‌های پیش‌فرض</button>
+      </div>
+      <div class="lab-ports">
+        <div v-for="k in protocols" :key="k">
+          <label><input type="checkbox" v-model="enabled" :value="k" :disabled="labBusy"><bdi>{{k.toUpperCase()}}</bdi></label>
+          <input v-if="k!=='icmp'" v-model.number="labPorts[k]" :aria-label="'پورت '+k" type="number" min="1" max="65535" dir="ltr" :disabled="labBusy || !enabled.includes(k)">
+          <small v-else>بدون پورت</small>
+        </div>
+      </div>
+      <p>پورت‌ها روی مقصد موقتاً استفاده می‌شوند. فایروال تغییر نمی‌کند. برای GRE، FOU، ESP، ESPUDP و IPsec پورت مربوط به آزمون TCP داخل مسیر کرنلی فعال است.</p>
+      <p v-if="invalidPorts">پورت باید عدد صحیح بین ۱ تا ۶۵۵۳۵ باشد.</p>
+      <div class="row-wrap">
+        <button class="btn primary" :disabled="labBusy || !!active || running || !source || !destination || source===destination || invalidPorts || !enabled.length" @click="runLab()">آزمون ترتیبی {{enabled.length}} پروتکل و گزارش نهایی</button>
+        <button v-if="labBusy" class="btn" :disabled="cancelLab" @click="cancelLab=true">توقف بعد از این پروتکل</button>
+        <span aria-live="polite" v-if="labBusy">در حال آزمون <bdi>{{current}}</bdi></span>
+        <span v-else>حداکثر دادهٔ آزمون {{enabled.length * 2 * [8,64,256][labSize-1]}} MiB</span>
+      </div>
+      <article v-if="report" aria-live="polite">
+        <h3>{{report.aborted?'گزارش تا زمان توقف':'گزارش نهایی'}} · <bdi>{{report.label}}</bdi></h3>
+        <p>{{report.when}} · {{report.volume}} MiB در هر جهت · {{report.ranked.length}} موفق از {{report.list.length}}</p>
+        <template v-if="report.ranked.length">
+          <div class="lab-grid">
+            <strong v-if="report.ranked.length>1">برندهٔ کلی {{report.ranked[0].name}} · {{report.ranked[0].score.toFixed(1)}} از ۱۰۰</strong>
+            <strong v-else>فقط {{report.ranked[0].name}} موفق بود؛ مقایسه کافی نیست.</strong>
+            <span>کمترین پینگ {{report.ping.name}} · {{report.ping.rtt.toFixed(2)}} ms</span>
+            <span>بهترین دانلود {{report.down.name}} · {{report.down.download.toFixed(1)}} Mbps</span>
+            <span>بهترین آپلود {{report.up.name}} · {{report.up.upload.toFixed(1)}} Mbps</span>
+          </div>
+          <p>امتیاز نسبی بر اساس میانهٔ ۹ پینگ (۴۰٪)، دانلود (۳۰٪) و آپلود (۳۰٪) است. نتایج ناموفق در رتبه‌بندی وارد نمی‌شوند.</p>
+          <div class="link-scroll"><table>
+            <thead><tr><th>رتبه</th><th>پروتکل</th><th>پورت</th><th>پینگ ms</th><th>دانلود Mbps</th><th>آپلود Mbps</th><th>امتیاز</th></tr></thead>
+            <tbody><tr v-for="(r,i) in report.ranked" :key="r.key"><td>{{i+1}}</td><td>{{r.name}}</td><td>{{r.port||'—'}}</td><td>{{r.rtt.toFixed(2)}}</td><td>{{r.download.toFixed(1)}}</td><td>{{r.upload.toFixed(1)}}</td><td>{{r.score.toFixed(1)}}</td></tr></tbody>
+          </table></div>
+        </template>
+        <p v-else>هیچ آزمونی کامل نشد. پورت‌ها، دسترسی و نسخهٔ دو سرور را بررسی کنید.</p>
+        <div v-for="r in report.failed" :key="r.key" class="row-wrap">
+          <span>{{r.name}} {{r.port||''}} · {{r.error}}</span>
+          <button v-if="enabled.includes(r.key) && report.signature===JSON.stringify([source,destination,labSize])" class="btn" :disabled="invalidPorts || !!active || running" @click="runLab(r.key)">تکرار با تنظیم فعلی</button>
+        </div>
+        <button class="btn" @click="exportLab">دانلود گزارش CSV</button>
+      </article>
+    </section>
     <section class="card link-compare" dir="rtl">
       <h2>مقایسهٔ واقعی تونل‌ها</h2>
       <p>تونل‌های یک جفت سرور را انتخاب کنید. هر دو سمت باید به‌روز باشند. آپلود از کلاینت به سرور است. آزمون‌ها به‌ترتیب اجرا می‌شوند و ممکن است موقتاً روی ترافیک اثر بگذارند.</p>
@@ -144,7 +266,7 @@ onMounted(async () => {
         <select v-model="size" :disabled="!!active" aria-label="حجم هر جهت">
           <option v-for="(n,i) in [8,64,256]" :key="n" :value="i+1">{{n}} MiB در هر جهت</option>
         </select>
-        <button class="btn primary" :disabled="!!active || !selected.length" @click="compareLinks">شروع مقایسه · {{ 2*[8,64,256][size-1]*selected.length }} MiB</button>
+        <button class="btn primary" :disabled="labBusy || !!active || !selected.length" @click="compareLinks">شروع مقایسه · {{ 2*[8,64,256][size-1]*selected.length }} MiB</button>
         <button v-if="active" class="btn" @click="stopped=true">توقف بعد از این تست</button>
       </div>
       <p aria-live="polite" v-if="active">در حال سنجش {{active}} …</p>
@@ -177,7 +299,7 @@ onMounted(async () => {
         </div>
         <button class="btn small" @click="ports.push({ port: '', transport: 'tls' })"><AppIcon name="plus" /> {{ $t('افزودن پورت') }}</button>
       </FormField>
-      <button class="btn primary" :disabled="running" @click="run"><span v-if="running" class="spin"></span><AppIcon v-else name="gauge" /> {{ $t('اجرای تست') }}</button>
+      <button class="btn primary"  :disabled="running || labBusy" @click="run"><span v-if="running" class="spin"></span><AppIcon v-else name="gauge" /> {{ $t('اجرای تست') }}</button>
       <p class="hint">{{ $t('KCP/QUIC/DNS روی UDP و ICMP از یک‌سو قابل زمان‌سنجی نیستند؛ این تست دسترس‌پذیری و تأخیر دست‌دادن TCP را می‌سنجد.') }}</p>
     </div>
 
@@ -217,6 +339,15 @@ onMounted(async () => {
 </template>
 
 <style>
+.lab-grid,.lab-ports {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:12px}
+.lab-grid label {flex-direction:column;align-items:stretch!important}
+.lab-ports>div,.lab-grid>span,.lab-grid>strong {display:flex;gap:8px;align-items:center;justify-content:space-between;padding:12px;border:1px solid #8794ab40;border-radius:12px}
+.lab-ports input[type=number]{width:94px}
+.lab article {display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.lab article .row-wrap {align-items:center;justify-content:space-between}
+.lab article .btn {justify-self:start}
+.lab p {line-height:1.9}
+
 .link-compare { display:grid; gap:14px; margin-bottom:18px; min-width:0; grid-template-columns:minmax(0,1fr); }
 .link-compare label { display:flex; gap:10px; align-items:center; overflow-wrap:anywhere; }
 .link-compare input { width:auto; }

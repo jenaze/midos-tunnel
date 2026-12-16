@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"strings"
@@ -64,4 +65,19 @@ func TestProbeSpec(t *testing.T) {
 		if p.valid(){t.Fatal(fmt.Sprint(p))}
 	}
 	if !(probeSpec{Protocol:"tcp",Port:65535,Size:3}).valid(){t.Fatal("high port rejected")}
+}
+
+func TestProbeBusyPort(t *testing.T) {
+	ln,err:=net.Listen("tcp4","0.0.0.0:0")
+	if err!=nil {t.Fatal(err)}
+	defer ln.Close()
+	spec:=probeSpec{Protocol:"tcp",Port:ln.Addr().(*net.TCPAddr).Port,Size:1,Secret:randomToken(32),Listen:true}
+	b,_:=json.Marshal(spec)
+	ctx,cancel:=context.WithTimeout(context.Background(),5*time.Second)
+	defer cancel()
+	cmd:=exec.CommandContext(ctx,os.Args[0],"-test.run=^TestProbeWorker$")
+	cmd.Env=append(os.Environ(),"MIDOS_TEST_PROBE=yes")
+	cmd.Stdin=bytes.NewReader(b)
+	data,err:=cmd.Output()
+	if err!=nil || !strings.Contains(string(data),"PROBE busy") { t.Fatalf("occupied port %v %s",err,data) }
 }
