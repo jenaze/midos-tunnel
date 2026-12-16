@@ -27,7 +27,8 @@ func (b *bashExec) Run(ctx context.Context, cmd string, _ io.Reader, out io.Writ
 	}
 	cmd = strings.ReplaceAll(cmd, remoteBin, b.bin)
 	c := exec.CommandContext(ctx, "bash", "-c", cmd)
-	c.Stdout, c.Stderr = io.MultiWriter(out, &b.out), io.MultiWriter(out, &b.out)
+	combined := io.MultiWriter(out, &b.out)
+	c.Stdout, c.Stderr = combined, combined
 	return c.Run()
 }
 

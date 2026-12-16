@@ -31,7 +31,7 @@ func TestRemoteBenchmarkScript(t *testing.T) {
 	shut := closed.Addr().(*net.TCPAddr).Port
 	closed.Close()
 
-	_, probes, err := remoteBenchmark(localExec{}, "127.0.0.1", []int{open, shut, 0})
+	_, probes, err := remoteBenchmark(localExec{}, "127.0.0.1", []int{open, shut, 0, open})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,6 +40,9 @@ func TestRemoteBenchmarkScript(t *testing.T) {
 	}
 	if p := probes[1]; p.Reachable || p.LossPct != 100 {
 		t.Fatalf("closed port: %+v", p)
+	}
+	if p := probes[3]; p.LossPct != 0 || p.AvgMs != probes[0].AvgMs {
+		t.Fatalf("duplicate port distorted statistics: %+v", p)
 	}
 	if p := probes[2]; p.Reachable || p.Error == "" {
 		t.Fatalf("bad port: %+v", p)

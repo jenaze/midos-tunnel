@@ -134,8 +134,10 @@ wait
 
 func remoteBenchmark(ex hostExec, host string, ports []int) (pingResult, []benchProbe, error) {
 	var list []string
+	seen := map[int]bool{}
 	for _, p := range ports {
-		if p > 0 && p <= 65535 {
+		if p > 0 && p <= 65535 && !seen[p] {
+			seen[p] = true
 			list = append(list, strconv.Itoa(p))
 		}
 	}
@@ -196,12 +198,13 @@ func recommendProbe(ps []benchProbe) map[string]any {
 			order = append(order, i)
 		}
 	}
-	sort.Slice(order, func(a, b int) bool { return ps[order[a]].AvgMs < ps[order[b]].AvgMs })
+	sort.SliceStable(order, func(a, b int) bool { return ps[order[a]].AvgMs < ps[order[b]].AvgMs })
 	return map[string]any{
 		"ok":        true,
 		"port":      ps[best].Port,
 		"transport": ps[best].Transport,
 		"avg_ms":    ps[best].AvgMs,
+		"order":     order,
 	}
 }
 

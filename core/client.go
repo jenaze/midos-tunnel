@@ -40,7 +40,8 @@ type carrierPool struct {
 
 	mu       sync.Mutex
 	slots    []*session   // dialing: one per configured carrier
-	dialing  []sync.Mutex // dialing: at most one dial per slot at a time
+	stop     chan struct{}
+	closed   bool
 	accepted []*session   // reverse: carriers the server opened towards us
 	ready    chan struct{}
 }
@@ -50,10 +51,12 @@ type carrierPool struct {
 const reverseWait = 10 * time.Second
 
 func newCarrierPool(cfg *Config) *carrierPool {
-	p := &carrierPool{cfg: cfg, ready: make(chan struct{})}
+	p := &carrierPool{cfg: cfg, stop: make(chan struct{}), ready: make(chan struct{})}
 	if cfg.dials() {
 		p.slots = make([]*session, cfg.Carriers)
-		p.dialing = make([]sync.Mutex, cfg.Carriers)
+		for idx := range p.slots {
+			go p.maintain(idx)
+		}
 	}
 	return p
 }
@@ -95,37 +98,27 @@ func (p *carrierPool) stream() (*smux.Stream, error) {
 	if !p.cfg.dials() {
 		return p.acceptedStream()
 	}
-	idx := int(p.next.Add(1) % uint64(len(p.slots)))
-	if st := p.bestReady(idx); st != nil {
-		return st, nil
+	start := int(p.next.Add(1) % uint64(len(p.slots)))
+	deadline := time.Now().Add(dialTimeout)
+	for {
+		p.mu.Lock()
+		ready := p.ready
+		p.mu.Unlock()
+		if st := p.bestReady(start); st != nil {
+			return st, nil
+		}
+		wait := time.Until(deadline)
+		if wait <= 0 {
+			return nil, errors.New("no ready carrier")
+		}
+		select {
+		case <-p.stop:
+			return nil, net.ErrClosed
+		case <-ready:
+		case <-time.After(wait):
+			return nil, errors.New("no ready carrier")
+		}
 	}
-	// Only one caller redials a dead slot; the rest wait for its result. With
-	// a path that swallows handshakes, every user connection dialing on its
-	// own would pile up sockets faster than the timeouts could clear them.
-	p.dialing[idx].Lock()
-	defer p.dialing[idx].Unlock()
-	if st := p.tryOpen(idx); st != nil {
-		return st, nil
-	}
-	if st := p.bestReady(idx); st != nil {
-		return st, nil
-	}
-	c, err := dialAuthenticated(p.cfg, &stats.good)
-	if err != nil {
-		stats.setError(err)
-		return nil, err
-	}
-	s, err := newSession(p.cfg, c)
-	if err != nil {
-		return nil, err
-	}
-	p.mu.Lock()
-	if old := p.slots[idx]; old != nil {
-		_ = old.Close()
-	}
-	p.slots[idx] = s
-	p.mu.Unlock()
-	return s.OpenStream()
 }
 
 // tryOpen opens a stream on the slot's carrier if it is alive.
@@ -178,7 +171,25 @@ func newSession(cfg *Config, c *carrier) (*session, error) {
 
 func (p *carrierPool) addAccepted(s *session) {
 	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		_ = s.Close()
+		return
+	}
 	p.accepted = append(p.accepted, s)
+	go func() {
+		<-s.CloseChan()
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		for i, old := range p.accepted {
+			if old == s {
+				p.accepted[i] = p.accepted[len(p.accepted)-1]
+				p.accepted[len(p.accepted)-1] = nil
+				p.accepted = p.accepted[:len(p.accepted)-1]
+				break
+			}
+		}
+	}()
 	close(p.ready)
 	p.ready = make(chan struct{})
 	p.mu.Unlock()
@@ -194,6 +205,7 @@ func (p *carrierPool) acceptedStream() (*smux.Stream, error) {
 				live = append(live, s)
 			}
 		}
+		clear(p.accepted[len(live):])
 		p.accepted = live
 		ready := p.ready
 		var s *session
@@ -223,60 +235,93 @@ func (p *carrierPool) acceptedStream() (*smux.Stream, error) {
 		}
 		select {
 		case <-ready:
+		case <-p.stop:
+			return nil, net.ErrClosed
 		case <-time.After(wait):
 		}
 	}
 }
 
-// rotateLoop recycles each dialing carrier on a jittered interval, so no single
-// connection stays open long enough to stand out as a persistent tunnel. A new
-// carrier is dialed and swapped in first; the old one is closed after a grace
-// period, so streams already running on it are not cut.
-func (p *carrierPool) rotateLoop(cfg *Config) {
-	base := time.Duration(cfg.RotateSec) * time.Second
-	for i := range p.slots {
-		go func(idx int) {
-			for {
-				time.Sleep(time.Duration(float64(base) * (0.7 + 0.6*rand.Float64())))
-				p.rotateSlot(cfg, idx)
+// One owner per slot. Users share the first ready path, including during
+// recovery. A broken slot is replenished even when its siblings remain healthy.
+func (p *carrierPool) maintain(idx int) {
+	backoff := time.Second
+	var current *session
+	for {
+		select {
+		case <-p.stop:
+			return
+		default:
+		}
+		c, err := dialAuthenticated(p.cfg, &stats.good)
+		var fresh *session
+		if err == nil {
+			fresh, err = newSession(p.cfg, c)
+		}
+		if err != nil {
+			stats.setError(err)
+			select {
+			case <-p.stop:
+				return
+			case <-time.After(backoff + time.Duration(rand.Int63n(int64(backoff/2)))):
 			}
-		}(i)
-	}
-}
-
-func (p *carrierPool) rotateSlot(cfg *Config, idx int) {
-	p.dialing[idx].Lock()
-	defer p.dialing[idx].Unlock()
-	c, err := dialAuthenticated(cfg, &stats.good)
-	if err != nil {
-		return // keep the current carrier; try again next interval
-	}
-	s, err := newSession(cfg, c)
-	if err != nil {
-		return
-	}
-	p.mu.Lock()
-	old := p.slots[idx]
-	p.slots[idx] = s
-	p.mu.Unlock()
-	if old != nil {
-		go drainSession(old)
+			backoff = min(backoff*2, 30*time.Second)
+			continue
+		}
+		p.mu.Lock()
+		if p.closed {
+			p.mu.Unlock()
+			_ = fresh.Close()
+			return
+		}
+		old := current
+		current = fresh
+		p.slots[idx] = fresh
+		close(p.ready)
+		p.ready = make(chan struct{})
+		p.mu.Unlock()
+		if old != nil && !old.IsClosed() {
+			go drainSession(old, p.stop)
+		}
+		backoff = time.Second
+		var rotate <-chan time.Time
+		if p.cfg.RotateSec > 0 {
+			rotate = time.After(time.Duration(float64(time.Second)*float64(p.cfg.RotateSec)*(0.7+0.6*rand.Float64())))
+		}
+		start := time.Now()
+		select {
+		case <-p.stop:
+			return
+		case <-current.CloseChan():
+			if time.Since(start) < time.Second {
+				select {
+				case <-p.stop:
+					return
+				case <-time.After(time.Second):
+				}
+			}
+		case <-rotate:
+		}
 	}
 }
 
 func (p *carrierPool) closeAll() {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	for i, s := range p.slots {
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
+	p.closed = true
+	close(p.stop)
+	all := append(p.accepted, p.slots...)
+	p.accepted = nil
+	clear(p.slots)
+	p.mu.Unlock()
+	for _, s := range all {
 		if s != nil {
 			_ = s.Close()
-			p.slots[i] = nil
 		}
 	}
-	for _, s := range p.accepted {
-		_ = s.Close()
-	}
-	p.accepted = nil
 }
 
 func runClient(cfg *Config) error {
@@ -293,15 +338,7 @@ func runClient(cfg *Config) error {
 	}
 	pool := newCarrierPool(cfg)
 	defer pool.closeAll()
-	if cfg.dials() && cfg.RotateSec > 0 {
-		go pool.rotateLoop(cfg)
-	}
 	go serveStats(cfg, pool)
-	if cfg.dials() {
-		for idx := range pool.slots {
-			go pool.warm(idx)
-		}
-	}
 
 	errCh := make(chan error, len(maps)+len(udpMaps)+1)
 	if !cfg.dials() {
@@ -376,28 +413,6 @@ func pipe(a, b io.ReadWriteCloser) {
 	_ = b.Close()
 }
 
-func (p *carrierPool) warm(idx int) {
-	p.dialing[idx].Lock()
-	defer p.dialing[idx].Unlock()
-	p.mu.Lock()
-	old := p.slots[idx]
-	p.mu.Unlock()
-	if old != nil && !old.IsClosed() {
-		return
-	}
-	c, err := dialAuthenticated(p.cfg, &stats.good)
-	if err != nil {
-		stats.setError(err)
-		return
-	}
-	s, err := newSession(p.cfg, c)
-	if err == nil {
-		p.mu.Lock()
-		p.slots[idx] = s
-		p.mu.Unlock()
-	}
-}
-
 // Start at a rotating offset so equal loads share new connections.
 func (p *carrierPool) bestReady(start int) *smux.Stream {
 	best, count := -1, int(^uint(0)>>1)
@@ -431,12 +446,14 @@ func (s *session) loadScore() int {
 	return 20*s.NumStreams() + int(s.penalty.Load())
 }
 
-func drainSession(old *session) {
+func drainSession(old *session, stop <-chan struct{}) {
 	tick := time.NewTicker(5*time.Second)
 	defer tick.Stop()
 	defer old.Close()
 	for {
 		select {
+		case <-stop:
+			return
 		case <-old.CloseChan():
 			return
 		case <-tick.C:

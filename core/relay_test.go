@@ -329,12 +329,8 @@ func TestBlackholedHandshakeTimesOut(t *testing.T) {
 		}
 	}()
 
-	old := tlsHandshakeTimeout
-	tlsHandshakeTimeout = 500 * time.Millisecond
-	defer func() { tlsHandshakeTimeout = old }()
-
 	start := time.Now()
-	_, _, err = dialTLS(&Config{ServerName: "www.example.com", Fingerprint: "chrome", Insecure: true}, Endpoint{"tls", ln.Addr().String()})
+	_, _, err = dialTLSWithin(&Config{ServerName: "www.example.com", Fingerprint: "chrome", Insecure: true}, Endpoint{"tls", ln.Addr().String()}, 500*time.Millisecond)
 	if err == nil {
 		t.Fatal("dial to a silent peer succeeded")
 	}

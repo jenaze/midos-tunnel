@@ -20,7 +20,7 @@ import (
 
 // tlsHandshakeTimeout bounds the TLS handshake on a fresh carrier. A variable
 // so tests can shorten it.
-var tlsHandshakeTimeout = 15 * time.Second
+const tlsHandshakeTimeout = 15 * time.Second
 
 // fingerprints maps a friendly name to a browser ClientHello.
 //
@@ -48,6 +48,10 @@ func helloID(name string) utls.ClientHelloID {
 // ws the WebSocket upgrade. It also returns the TCP connection underneath, so
 // the caller can read the kernel's view of the path.
 func dialTLS(cfg *Config, ep Endpoint) (net.Conn, net.Conn, error) {
+	return dialTLSWithin(cfg, ep, tlsHandshakeTimeout)
+}
+
+func dialTLSWithin(cfg *Config, ep Endpoint, timeout time.Duration) (net.Conn, net.Conn, error) {
 	raw, err := net.DialTimeout("tcp", ep.Server, dialTimeout)
 	if err != nil {
 		return nil, nil, err
@@ -90,7 +94,7 @@ func dialTLS(cfg *Config, ep Endpoint) (net.Conn, net.Conn, error) {
 	// Some networks let the TCP handshake through and then silently drop the
 	// ClientHello. Without a deadline the handshake would wait forever, and
 	// every user connection would strand one more socket behind it.
-	_ = raw.SetDeadline(time.Now().Add(tlsHandshakeTimeout))
+	_ = raw.SetDeadline(time.Now().Add(timeout))
 	if err := c.Handshake(); err != nil {
 		_ = raw.Close()
 		return nil, nil, fmt.Errorf("tls handshake with %s: %w", ep.Server, err)

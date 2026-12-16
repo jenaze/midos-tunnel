@@ -135,6 +135,11 @@ func (s *panelServer) handleUpdateCheck(w http.ResponseWriter, r *http.Request) 
 // handleUpdateApply downloads, verifies and installs the new binary, then
 // restarts the panel and the tunnels onto it.
 func (s *panelServer) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
+	if !s.binaryMu.TryLock() {
+		jsonError(w, http.StatusConflict, "another update is in progress")
+		return
+	}
+	defer s.binaryMu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 
@@ -148,15 +153,16 @@ func (s *panelServer) handleUpdateApply(w http.ResponseWriter, r *http.Request) 
 
 	self := installedBinary
 	// keep the current binary for a manual rollback
-	if cur, err := os.ReadFile(self); err == nil {
-		_ = os.WriteFile(self+".prev", cur, 0o755)
-	}
-	tmp := self + ".new"
-	if err := os.WriteFile(tmp, bin, 0o755); err != nil {
+	cur, err := os.ReadFile(self)
+	if err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if err := os.Rename(tmp, self); err != nil {
+	if err := writeFileAtomic(self+".prev", cur, 0o755); err != nil {
+		jsonError(w, http.StatusInternalServerError, "backup failed: "+err.Error())
+		return
+	}
+	if err := writeFileAtomic(self, bin, 0o755); err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -167,7 +173,9 @@ func (s *panelServer) handleUpdateApply(w http.ResponseWriter, r *http.Request) 
 	// the panel ends this request)
 	go func() {
 		for _, t := range s.findTunnels() {
-			_ = s.systemctl("restart", t.Unit)
+			if err := s.systemctl("try-restart", t.Unit); err != nil {
+				log.Printf("restart %s: %v", t.Unit, err)
+			}
 		}
 		time.Sleep(time.Second)
 		_ = s.systemctl("restart", "midos-tunnel-panel.service")
@@ -181,17 +189,18 @@ func (s *panelServer) rollbackAvailable() bool {
 }
 
 func (s *panelServer) handleRollback(w http.ResponseWriter, r *http.Request) {
+	if !s.binaryMu.TryLock() {
+		jsonError(w, http.StatusConflict, "another update is in progress")
+		return
+	}
+	defer s.binaryMu.Unlock()
 	prev := installedBinary + ".prev"
 	data, err := os.ReadFile(prev)
 	if err != nil {
 		jsonError(w, http.StatusBadRequest, "no previous binary to roll back to")
 		return
 	}
-	if err := os.WriteFile(installedBinary+".new", data, 0o755); err != nil {
-		jsonError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	if err := os.Rename(installedBinary+".new", installedBinary); err != nil {
+	if err := writeFileAtomic(installedBinary, data, 0o755); err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -199,7 +208,9 @@ func (s *panelServer) handleRollback(w http.ResponseWriter, r *http.Request) {
 	s.audit(r, "rollback", "restored the previous binary")
 	go func() {
 		for _, t := range s.findTunnels() {
-			_ = s.systemctl("restart", t.Unit)
+			if err := s.systemctl("try-restart", t.Unit); err != nil {
+				log.Printf("restart %s: %v", t.Unit, err)
+			}
 		}
 		time.Sleep(time.Second)
 		_ = s.systemctl("restart", "midos-tunnel-panel.service")

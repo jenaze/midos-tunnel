@@ -335,8 +335,17 @@ func portsFree(c *Config) error {
 
 // freeStatsAddr picks a loopback port for a new tunnel's stats endpoint that no
 // other tunnel uses.
-func (s *panelServer) freeStatsAddr() string {
+func (s *panelServer) freeStatsAddr(extra ...*Config) string {
 	used := map[string]bool{}
+	for _, cfg := range extra {
+		for _, addr := range boundAddrs(cfg) {
+			if strings.HasPrefix(addr, "tcp ") {
+				if _, port, err := net.SplitHostPort(strings.TrimPrefix(addr, "tcp ")); err == nil {
+					used["127.0.0.1:"+port] = true
+				}
+			}
+		}
+	}
 	for _, t := range s.findTunnels() {
 		if c, err := readTunnelConfig(t.ConfigPath); err == nil {
 			used[c.StatsListen] = true
@@ -356,6 +365,8 @@ func (s *panelServer) freeStatsAddr() string {
 }
 
 func (s *panelServer) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
+	s.tunnelMu.Lock()
+	defer s.tunnelMu.Unlock()
 	var req struct {
 		Name   string `json:"name"`
 		Config Config `json:"config"`
@@ -374,7 +385,11 @@ func (s *panelServer) handleCreateTunnel(w http.ResponseWriter, r *http.Request)
 	}
 	req.Config.Name = req.Name
 	if req.Config.StatsListen == "" {
-		req.Config.StatsListen = s.freeStatsAddr()
+		req.Config.StatsListen = s.freeStatsAddr(&req.Config)
+		if req.Config.StatsListen == "" {
+			jsonError(w, http.StatusConflict, "no free stats port")
+			return
+		}
 	}
 	c, err := validated(&req.Config)
 	if err != nil {
@@ -405,7 +420,34 @@ func (s *panelServer) handleCreateTunnel(w http.ResponseWriter, r *http.Request)
 	jsonOK(w, s.view(tunnelRec{ID: req.Name, Unit: unit, ConfigPath: path, Managed: true}))
 }
 
+// Preserve the exact old file, including fields unknown to this build.
+func (s *panelServer) replaceTunnel(t tunnelRec, c *Config) error {
+	old, err := os.ReadFile(t.ConfigPath)
+	if err != nil {
+		return err
+	}
+	state := s.unitStatus(t.Unit).Active
+	if err := writeTunnelConfig(t.ConfigPath, c); err != nil {
+		return err
+	}
+	if state == "inactive" {
+		return nil
+	}
+	if err := s.systemctl("restart", t.Unit); err != nil {
+		if restore := writeFileAtomic(t.ConfigPath, old, 0o600); restore != nil {
+			return fmt.Errorf("%w; restoring configuration failed: %v", err, restore)
+		}
+		if retry := s.systemctl("restart", t.Unit); retry != nil {
+			return fmt.Errorf("%w; original configuration restored but restart failed: %v", err, retry)
+		}
+		return fmt.Errorf("%w; original configuration restored", err)
+	}
+	return nil
+}
+
 func (s *panelServer) handleUpdateTunnel(w http.ResponseWriter, r *http.Request) {
+	s.tunnelMu.Lock()
+	defer s.tunnelMu.Unlock()
 	t, ok := s.tunnelByID(r.PathValue("id"))
 	if !ok {
 		jsonError(w, http.StatusNotFound, "no such tunnel")
@@ -433,11 +475,7 @@ func (s *panelServer) handleUpdateTunnel(w http.ResponseWriter, r *http.Request)
 		jsonError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := writeTunnelConfig(t.ConfigPath, c); err != nil {
-		jsonError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	if err := s.systemctl("restart", t.Unit); err != nil {
+	if err := s.replaceTunnel(t, c); err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -447,6 +485,8 @@ func (s *panelServer) handleUpdateTunnel(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *panelServer) handleDeleteTunnel(w http.ResponseWriter, r *http.Request) {
+	s.tunnelMu.Lock()
+	defer s.tunnelMu.Unlock()
 	t, ok := s.tunnelByID(r.PathValue("id"))
 	if !ok {
 		jsonError(w, http.StatusNotFound, "no such tunnel")
@@ -456,7 +496,10 @@ func (s *panelServer) handleDeleteTunnel(w http.ResponseWriter, r *http.Request)
 		jsonError(w, http.StatusForbidden, "this tunnel was not created by the panel; it can only be stopped or disabled here")
 		return
 	}
-	_ = s.systemctl("disable", "--now", t.Unit)
+	if err := s.systemctl("disable", "--now", t.Unit); err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	if err := os.Remove(t.ConfigPath); err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -467,6 +510,8 @@ func (s *panelServer) handleDeleteTunnel(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *panelServer) handleTunnelAction(w http.ResponseWriter, r *http.Request) {
+	s.tunnelMu.Lock()
+	defer s.tunnelMu.Unlock()
 	t, ok := s.tunnelByID(r.PathValue("id"))
 	if !ok {
 		jsonError(w, http.StatusNotFound, "no such tunnel")
@@ -521,6 +566,8 @@ func (s *panelServer) handleTunnelLogs(w http.ResponseWriter, r *http.Request) {
 
 // handleEnableStats turns on the stats endpoint of a tunnel that predates it.
 func (s *panelServer) handleEnableStats(w http.ResponseWriter, r *http.Request) {
+	s.tunnelMu.Lock()
+	defer s.tunnelMu.Unlock()
 	t, ok := s.tunnelByID(r.PathValue("id"))
 	if !ok {
 		jsonError(w, http.StatusNotFound, "no such tunnel")
@@ -532,15 +579,15 @@ func (s *panelServer) handleEnableStats(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if c.StatsListen == "" {
-		c.StatsListen = s.freeStatsAddr()
+		c.StatsListen = s.freeStatsAddr(c)
+		if c.StatsListen == "" {
+			jsonError(w, http.StatusConflict, "no free stats port")
+			return
+		}
 		if c.Name == "" {
 			c.Name = t.ID
 		}
-		if err := writeTunnelConfig(t.ConfigPath, c); err != nil {
-			jsonError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		if err := s.systemctl("restart", t.Unit); err != nil {
+		if err := s.replaceTunnel(t, c); err != nil {
 			jsonError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -1067,6 +1114,8 @@ func (s *panelServer) handleBackup(w http.ResponseWriter, r *http.Request) {
 // handleRestore brings tunnels back from a backup. A tunnel that already exists
 // is left alone; everything restored becomes a panel-managed tunnel.
 func (s *panelServer) handleRestore(w http.ResponseWriter, r *http.Request) {
+	s.tunnelMu.Lock()
+	defer s.tunnelMu.Unlock()
 	r.Body = http.MaxBytesReader(w, r.Body, 10<<20)
 	f, _, err := r.FormFile("file")
 	if err != nil {
@@ -1079,6 +1128,7 @@ func (s *panelServer) handleRestore(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusBadRequest, "not a .tar.gz backup")
 		return
 	}
+	defer gz.Close()
 	tr := tar.NewReader(gz)
 	type result struct {
 		Name   string `json:"name"`
@@ -1118,7 +1168,7 @@ func (s *panelServer) handleRestore(w http.ResponseWriter, r *http.Request) {
 		}
 		c.Name = name
 		if c.StatsListen == "" {
-			c.StatsListen = s.freeStatsAddr()
+			c.StatsListen = s.freeStatsAddr(&c)
 		}
 		vc, err := validated(&c)
 		if err != nil {
@@ -1129,7 +1179,10 @@ func (s *panelServer) handleRestore(w http.ResponseWriter, r *http.Request) {
 			results = append(results, result{name, "failed: " + err.Error()})
 			continue
 		}
-		if err := s.ensureTemplateUnit(); err == nil {
+		if err := s.ensureTemplateUnit(); err != nil {
+			results = append(results, result{name, "restored, but service setup failed: " + err.Error()})
+			continue
+		} else {
 			if err := s.systemctl("enable", "--now", "midos-tunnel@"+name+".service"); err != nil {
 				results = append(results, result{name, "restored, but did not start: " + err.Error()})
 				continue

@@ -197,7 +197,14 @@ func (c *Config) parsePorts() ([]portMap, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(out) == 0 && len(c.UDPPorts) == 0 {
+	if len(out) == 0 {
+		udp, err := c.parseUDPPorts()
+		if err != nil {
+			return nil, err
+		}
+		if len(udp) != 0 {
+			return out, nil
+		}
 		return nil, errors.New("no ports configured")
 	}
 	return out, nil
@@ -351,6 +358,9 @@ func (c *Config) normalize() error {
 	}
 	if c.KCPDataShards < 0 || c.KCPParityShards < 0 || c.KCPDataShards > 128 || c.KCPParityShards > 128 {
 		return errors.New("kcp shards must be between 0 and 128")
+	}
+	if c.KCPParityShards > 0 && c.KCPDataShards == 0 {
+		return errors.New("KCP parity requires data shards")
 	}
 	if c.StatsListen != "" {
 		host, _, err := net.SplitHostPort(c.StatsListen)
