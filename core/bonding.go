@@ -308,3 +308,24 @@ func (b *bondConn) SetWriteDeadline(t time.Time) error {
 	for _,l:=range b.lanes { if err:=l.SetWriteDeadline(t); err!=nil { return err } }
 	return nil
 }
+
+// A wildcard UDP socket can reply using the default route's address instead
+// of the destination of the request. Bind each local address exactly once.
+func (c *Config) datagramListeners(addr string) []string {
+	if addr=="" { return nil }
+	host,port,err:=net.SplitHostPort(addr)
+	if c.BondMode=="" || err!=nil || (host!="" && !net.ParseIP(host).IsUnspecified()) {
+		return []string{addr}
+	}
+	var out []string
+	seen:=map[string]bool{}
+	for _,p:=range c.BondPaths {
+		ip:=p.Abroad
+		if c.Reverse { ip=p.Iran }
+		if !seen[ip] {
+			out=append(out,net.JoinHostPort(ip,port))
+			seen[ip]=true
+		}
+	}
+	return out
+}

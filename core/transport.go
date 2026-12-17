@@ -237,7 +237,7 @@ func tuneTCP(c net.Conn) {
 // listenCarriers starts every listener the configuration names and hands each
 // new carrier to accept. It returns when the first listener fails.
 func listenCarriers(cfg *Config, accept func(*carrier)) error {
-	errCh := make(chan error, 10)
+	errCh := make(chan error, 10+3*maxPaths)
 	n := 0
 	start := func(what string, run func() error) {
 		n++
@@ -331,15 +331,15 @@ func listenCarriers(cfg *Config, accept func(*carrier)) error {
 		})
 	}
 
-	if cfg.KCPListen != "" {
-		ln, err := kcp.ListenWithOptions(cfg.KCPListen, kcpBlock(cfg.PSK), cfg.KCPDataShards, cfg.KCPParityShards)
+	for _,bind := range cfg.datagramListeners(cfg.KCPListen) {
+		ln, err := kcp.ListenWithOptions(bind, kcpBlock(cfg.PSK), cfg.KCPDataShards, cfg.KCPParityShards)
 		if err != nil {
 			return err
 		}
 		defer ln.Close()
 		_ = ln.SetReadBuffer(4 << 20)
 		_ = ln.SetWriteBuffer(4 << 20)
-		log.Printf("kcp carriers on %s (fec %d+%d)", cfg.KCPListen, cfg.KCPDataShards, cfg.KCPParityShards)
+		log.Printf("kcp carriers on %s (fec %d+%d)", bind, cfg.KCPDataShards, cfg.KCPParityShards)
 		start("kcp", func() error {
 			for {
 				s, err := ln.AcceptKCP()
@@ -423,8 +423,8 @@ func listenCarriers(cfg *Config, accept func(*carrier)) error {
 		})
 	}
 
-	if cfg.DNSListen != "" {
-		pc, err := listenDNS(cfg.PSK, cfg.DNSListen)
+	for _,bind := range cfg.datagramListeners(cfg.DNSListen) {
+		pc, err := listenDNS(cfg.PSK, bind)
 		if err != nil {
 			return err
 		}
@@ -435,7 +435,7 @@ func listenCarriers(cfg *Config, accept func(*carrier)) error {
 		}
 		defer ln.Close()
 		defer pc.Close()
-		log.Printf("dns carriers on %s (fec %d+%d)", cfg.DNSListen, cfg.KCPDataShards, cfg.KCPParityShards)
+		log.Printf("dns carriers on %s (fec %d+%d)", bind, cfg.KCPDataShards, cfg.KCPParityShards)
 		start("dns", func() error {
 			for {
 				s, err := ln.AcceptKCP()
@@ -454,7 +454,7 @@ func listenCarriers(cfg *Config, accept func(*carrier)) error {
 		})
 	}
 
-	if cfg.QUICListen != "" {
+	for _,bind := range cfg.datagramListeners(cfg.QUICListen) {
 		tc, err := serverTLSConfig(cfg)
 		if err != nil {
 			return err
@@ -462,12 +462,12 @@ func listenCarriers(cfg *Config, accept func(*carrier)) error {
 		tc = tc.Clone()
 		tc.NextProtos = []string{"h3"}
 		tc.MinVersion = tls.VersionTLS13
-		ln, err := quic.ListenAddr(cfg.QUICListen, tc, quicConfig())
+		ln, err := quic.ListenAddr(bind, tc, quicConfig())
 		if err != nil {
 			return err
 		}
 		defer ln.Close()
-		log.Printf("quic carriers on %s", cfg.QUICListen)
+		log.Printf("quic carriers on %s", bind)
 		start("quic", func() error {
 			for {
 				qc, err := ln.Accept(context.Background())
