@@ -921,6 +921,7 @@ mv -f "$T" ` + remoteBin + "\n" + unit + restart
 // ---------------------------------------------------------------------------
 
 type nodeTunnel struct {
+	Paths map[int]float64 `json:"paths,omitempty"` // 1-based carrier ID to RTT in ms, zero if unmeasured
 	Name     string  `json:"name"`
 	Active   string  `json:"active"`
 	Carriers int     `json:"carriers"`
@@ -1035,6 +1036,14 @@ func parseStats(out string, prev *rawSample, now time.Time) (nodeStats, rawSampl
 					t.Carriers = len(d.Carriers)
 					t.Bytes = bytesFromStats(&d)
 					for _, c := range d.Carriers {
+					if c.Path > 0 && c.Path <= maxPaths {
+						if t.Paths == nil {
+							t.Paths = make(map[int]float64)
+						}
+						if prev, ok := t.Paths[c.Path]; !ok || prev == 0 || (c.RTTms > 0 && c.RTTms < prev) {
+							t.Paths[c.Path] = c.RTTms
+						}
+					}
 						if c.RTTms > 0 && (t.RTT == 0 || c.RTTms < t.RTT) {
 							t.RTT = c.RTTms
 						}

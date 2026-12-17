@@ -7,6 +7,12 @@ export const BASE = location.pathname.replace(/\/[^/]*$/, '');
 export const LOGIN_REQUIRED = 'ورود لازم است';
 
 const MESSAGES = {
+  'invalid test': 'آزمون نامعتبر است',
+  'unknown bond_mode': 'حالت باندینگ نامعتبر است',
+  'bonding requires 2 to 8 distinct IPv4 pairs': 'تعداد مسیرها باید بین ۲ و ۸ باشد',
+  'bonding requires explicit unicast IPv4 addresses': 'در هر ردیف دو آدرس IPv4 معتبر وارد کنید',
+  'duplicate bonding pair': 'جفت IP تکراری است',
+  'bonding requires one non-ICMP transport endpoint': 'برای باندینگ یک مقصد با پروتکلی غیر از ICMP انتخاب کنید',
   'captcha': 'کد امنیتی اشتباه است',
   'wrong credentials': 'نام کاربری یا رمز اشتباه است',
   'too many failed attempts, try again later': 'تلاش‌های ناموفق زیاد بود؛ ۱۵ دقیقه دیگر دوباره امتحان کنید',

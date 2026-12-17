@@ -4,7 +4,8 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { api } from '../lib/api.js';
 import { fail, toast } from '../lib/toast.js';
 import { fa, ms } from '../lib/format.js';
-import { t, pct, fwd } from '../lib/i18n.js';
+import { useRoute } from 'vue-router';
+import { t, pct, fwd, isFa } from '../lib/i18n.js';
 import { nodeName, cableKindText, KERNEL_MODES } from '../lib/fleet.js';
 import { TRANSPORTS, trName } from '../lib/constants.js';
 import PageHead from '../components/PageHead.vue';
@@ -15,6 +16,8 @@ import AppIcon from '../components/AppIcon.vue';
 // through and how fast, before committing to a transport. It runs from this
 // server or from one of the fleet's; a tunnel the designer built between two
 // other servers is tested from the end that dials, toward the other.
+const route = useRoute();
+const stamp = when => new Date(when).toLocaleString(isFa() ? 'fa-IR' : 'en-US');
 const requests = new AbortController();
 const options = {signal:requests.signal};
 onBeforeUnmount(() => {
@@ -50,21 +53,21 @@ async function runLab(single = '') {
       if (cancelLab.value || requests.signal.aborted) break;
       const port=labPorts.value[key];
       current.value=(i+1)+' / '+keys.length+' · '+key.toUpperCase();
-      const item={key,name:key.toUpperCase(),port,when:new Date().toLocaleString("fa-IR")};
+      const item={key,name:key.toUpperCase(),port,when:Date.now()};
       try {
         const data=await api('POST','/api/protocol-probe',{from:source.value,to:destination.value,protocol:key,port,size:labSize.value},options);
         if (![data.rtt,data.download,data.upload].every(v=>Number.isFinite(v) && v>0)) throw new Error('نتیجه ناقص');
         list.push({...item,...data});
-      } catch(e) { list.push({...item,error:e.message || String(e)}); }
+      } catch(e) { list.push({...item,error:e.data?.error || e.message || String(e)}); }
     }
   } finally {
     current.value='';
-    report.value={label,volume,signature,list,aborted:cancelLab.value,when:new Date().toLocaleString('fa-IR'),...makeReport(list)};
+    report.value={label,volume,signature,list,aborted:cancelLab.value,when:Date.now(),...makeReport(list)};
   }
 }
 function exportLab() {
   const lines=[['source_to_destination','date','MiB_each_direction','protocol','port','rtt_ms','download_mbps','upload_mbps','score','error']];
-  for (const r of [...report.value.ranked,...report.value.failed]) lines.push([report.value.label,r.when,report.value.volume,r.name,r.port||'',r.rtt,r.download,r.upload,r.score,r.error]);
+  for (const r of [...report.value.ranked,...report.value.failed]) lines.push([report.value.label,stamp(r.when),report.value.volume,r.name,r.port||'',r.rtt,r.download,r.upload,r.score,t(r.error)]);
   const csv = lines.map(row => row.map(csvCell).join(',')).join('\r\n');
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
@@ -94,8 +97,8 @@ const gains = computed(() => rows.value.filter(r=>r.lane===-1 && !r.error).map(r
   const singles=rows.value.filter(s=>s.group===r.group && s.lane>0 && !s.error);
   const ratio=k=>(r[k]/Math.max(...singles.map(s=>s[k]))).toFixed(2);
   return r.label+' · '+(r.paths===r.expected && singles.length===r.expected ?
-    'نسبت به بهترین مسیر هر جهت · دانلود '+ratio('download')+'× · آپلود '+ratio('upload')+'×' :
-    'مسیرهای فعال یا نتایج ناقص است. نسبت محاسبه نشد.');
+    t('نسبت به بهترین مسیر هر جهت · دانلود {d}× · آپلود {u}×',{d:ratio('download'),u:ratio('upload')}) :
+    t('مسیرهای فعال یا نتایج ناقص است. نسبت محاسبه نشد.'));
 }));
 async function compareLinks() {
   rows.value = [];
@@ -109,7 +112,7 @@ async function compareLinks() {
         if (item.lane && (!data.paths || (item.lane===-1 && data.paths<2))) throw Error('پشتیبانی باندینگ را در هر دو سمت بررسی کنید');
       rows.value.push({group:item.key,lane:item.lane,expected:item.paths?.length,label:item.label+(item.lane===-1?' ('+data.paths+')':''),...data});
       } catch (e) {
-        rows.value.push({label:item.label,error:e.message || String(e)});
+        rows.value.push({label:item.label,error:e.data?.error || e.message || String(e)});
       }
     }
   } finally { active.value = ''; }
@@ -177,6 +180,10 @@ onMounted(async () => {
     labNodes.value=f.nodes.filter(n=>n.state==='ready' || n.kind==='self').map(n=>({id:n.id,role:n.role,label:nodeName(n)}));
     source.value=(labNodes.value.find(n=>n.role==='iran') || labNodes.value[0])?.id || '';
     destination.value=(labNodes.value.find(n=>n.role==='kharej' && n.id!==source.value) || labNodes.value.find(n=>n.id!==source.value))?.id || '';
+    if (labNodes.value.some(n=>n.id===route.query.source) && labNodes.value.some(n=>n.id===route.query.destination)) {
+      source.value=route.query.source;
+      destination.value=route.query.destination;
+    }
     const byId = Object.fromEntries(f.nodes.map((n) => [n.id, n]));
     for (const l of f.links || []) {
       const a = byId[l.a], b = byId[l.b];
@@ -195,96 +202,102 @@ onMounted(async () => {
           label: nodeName(iran) + ' ' + fwd() + ' ' + nodeName(kharej) + ' · ' + cableKindText(l, KERNEL_MODES) };
       });
   } catch (_) { /* no fleet: the test runs from this server */ }
+  if (route.query.compare) {
+    const choice = choices.value.find(x => x.key === route.query.compare);
+    if (choice) selected.value = [choice.key];
+    else toast(t('تونل برای آزمون در دسترس نیست'), 'err');
+    requestAnimationFrame(() => document.getElementById('compare-links')?.scrollIntoView());
+  }
 });
 </script>
 
 <template>
   <div>
     <PageHead :title="$t('تست مسیر')" tag="PATH TEST // REACHABILITY" />
-    <section class="card link-compare lab" dir="rtl">
-      <h2>پیدا کردن بهترین پروتکل</h2>
-      <p>با یک کلیک، پروتکل‌های انتخابی به‌ترتیب از مبدأ به مقصد سنجیده می‌شوند. هر دو سرور باید در بخش سرورها آماده و به‌روز باشند.</p>
+    <section class="card link-compare lab">
+      <h2>{{ $t('پیدا کردن بهترین پروتکل') }}</h2>
+      <p>{{ $t('با یک کلیک، پروتکل‌های انتخابی به‌ترتیب از مبدأ به مقصد سنجیده می‌شوند. هر دو سرور باید در بخش سرورها آماده و به‌روز باشند.') }}</p>
       <div class="lab-grid">
-        <label>مبدأ
-          <select v-model="source" :disabled="labBusy"><option value="">انتخاب مبدأ</option><option v-for="n in labNodes" :key="n.id" :value="n.id">{{n.label}}</option></select>
+        <label>{{ $t('مبدأ') }}
+          <select v-model="source" :disabled="labBusy"><option value="">{{ $t('انتخاب مبدأ') }}</option><option v-for="n in labNodes" :key="n.id" :value="n.id">{{n.label}}</option></select>
         </label>
-        <label>مقصد
-          <select v-model="destination" :disabled="labBusy"><option value="">انتخاب مقصد</option><option v-for="n in labNodes" :key="n.id" :value="n.id" :disabled="source===n.id">{{n.label}}</option></select>
+        <label>{{ $t('مقصد') }}
+          <select v-model="destination" :disabled="labBusy"><option value="">{{ $t('انتخاب مقصد') }}</option><option v-for="n in labNodes" :key="n.id" :value="n.id" :disabled="source===n.id">{{n.label}}</option></select>
         </label>
-        <label>حجم در هر جهت
+        <label>{{ $t('حجم در هر جهت') }}
           <select v-model="labSize" :disabled="labBusy"><option v-for="(n,i) in [8,64,256]" :value="i+1" :key="n">{{n}} MiB</option></select>
         </label>
       </div>
-      <p v-if="labNodes.length<2">ابتدا دو سرور را در بخش مدیریت سرورها آماده کنید.</p>
+      <p v-if="labNodes.length<2">{{ $t('ابتدا دو سرور را در بخش مدیریت سرورها آماده کنید.') }}</p>
       <div class="row-wrap">
-        <button class="btn" :disabled="labBusy" @click="enabled=[...protocols]">انتخاب همه</button>
-        <button class="btn" :disabled="labBusy" @click="enabled=[]">پاک کردن انتخاب</button>
-        <button class="btn" :disabled="labBusy" @click="labPorts={...defaults}">پورت‌های پیش‌فرض</button>
+        <button class="btn" :disabled="labBusy" @click="enabled=[...protocols]">{{ $t('انتخاب همه') }}</button>
+        <button class="btn" :disabled="labBusy" @click="enabled=[]">{{ $t('پاک کردن انتخاب') }}</button>
+        <button class="btn" :disabled="labBusy" @click="labPorts={...defaults}">{{ $t('پورت‌های پیش‌فرض') }}</button>
       </div>
       <div class="lab-ports">
         <div v-for="k in protocols" :key="k">
           <label><input type="checkbox" v-model="enabled" :value="k" :disabled="labBusy"><bdi>{{k.toUpperCase()}}</bdi></label>
-          <input v-if="k!=='icmp'" v-model.number="labPorts[k]" :aria-label="'پورت '+k" type="number" min="1" max="65535" dir="ltr" :disabled="labBusy || !enabled.includes(k)">
-          <small v-else>بدون پورت</small>
+          <input v-if="k!=='icmp'" v-model.number="labPorts[k]" :aria-label="$t('پورت')+' '+k" type="number" min="1" max="65535" dir="ltr" :disabled="labBusy || !enabled.includes(k)">
+          <small v-else>{{ $t('بدون پورت') }}</small>
         </div>
       </div>
-      <p>پورت‌ها روی مقصد موقتاً استفاده می‌شوند. فایروال تغییر نمی‌کند. برای GRE، FOU، ESP، ESPUDP و IPsec پورت مربوط به آزمون TCP داخل مسیر کرنلی فعال است.</p>
-      <p v-if="invalidPorts">پورت باید عدد صحیح بین ۱ تا ۶۵۵۳۵ باشد.</p>
+      <p>{{ $t('پورت‌ها روی مقصد موقتاً استفاده می‌شوند. فایروال تغییر نمی‌کند. برای GRE، FOU، ESP، ESPUDP و IPsec پورت مربوط به آزمون TCP داخل مسیر کرنلی فعال است.') }}</p>
+      <p v-if="invalidPorts">{{ $t('پورت باید عدد صحیح بین ۱ تا ۶۵۵۳۵ باشد.') }}</p>
       <div class="row-wrap">
-        <button class="btn primary" :disabled="labBusy || !!active || running || !source || !destination || source===destination || invalidPorts || !enabled.length" @click="runLab()">آزمون ترتیبی {{enabled.length}} پروتکل و گزارش نهایی</button>
-        <button v-if="labBusy" class="btn" :disabled="cancelLab" @click="cancelLab=true">توقف بعد از این پروتکل</button>
-        <span aria-live="polite" v-if="labBusy">در حال آزمون <bdi>{{current}}</bdi></span>
-        <span v-else>حداکثر دادهٔ آزمون {{enabled.length * 2 * [8,64,256][labSize-1]}} MiB</span>
+        <button class="btn primary" :disabled="labBusy || !!active || running || !source || !destination || source===destination || invalidPorts || !enabled.length" @click="runLab()">{{ $t('آزمون ترتیبی {a} پروتکل و گزارش نهایی', { a:enabled.length }) }}</button>
+        <button v-if="labBusy" class="btn" :disabled="cancelLab" @click="cancelLab=true">{{ $t('توقف بعد از این پروتکل') }}</button>
+        <span aria-live="polite" v-if="labBusy">{{ $t('در حال آزمون') }} <bdi>{{current}}</bdi></span>
+        <span v-else>{{ $t('حداکثر دادهٔ آزمون {a} MiB', { a:enabled.length * 2 * [8,64,256][labSize-1] }) }}</span>
       </div>
       <article v-if="report" aria-live="polite">
-        <h3>{{report.aborted?'گزارش تا زمان توقف':'گزارش نهایی'}} · <bdi>{{report.label}}</bdi></h3>
-        <p>{{report.when}} · {{report.volume}} MiB در هر جهت · {{report.ranked.length}} موفق از {{report.list.length}}</p>
+        <h3>{{ $t(report.aborted?'گزارش تا زمان توقف':'گزارش نهایی') }} · <bdi>{{report.label}}</bdi></h3>
+        <p>{{ $t('{a} · {b} MiB در هر جهت · {c} موفق از {d}', { a:stamp(report.when), b:report.volume, c:report.ranked.length, d:report.list.length }) }}</p>
         <template v-if="report.ranked.length">
           <div class="lab-grid">
-            <strong v-if="report.ranked.length>1 && !report.aborted">برندهٔ کلی {{report.ranked[0].name}} · {{report.ranked[0].score.toFixed(1)}} از ۱۰۰</strong>
-            <strong v-else-if="report.ranked.length>1">بهترین نتیجه تا زمان توقف {{report.ranked[0].name}}</strong>
-            <strong v-else>فقط {{report.ranked[0].name}} موفق بود؛ مقایسه کافی نیست.</strong>
-            <span>کمترین پینگ {{report.ping.name}} · {{report.ping.rtt.toFixed(2)}} ms</span>
-            <span>بهترین دانلود {{report.down.name}} · {{report.down.download.toFixed(1)}} Mbps</span>
-            <span>بهترین آپلود {{report.up.name}} · {{report.up.upload.toFixed(1)}} Mbps</span>
+            <strong v-if="report.ranked.length>1 && !report.aborted">{{ $t('برندهٔ کلی {a} · {b} از ۱۰۰', { a:report.ranked[0].name, b:report.ranked[0].score.toFixed(1) }) }}</strong>
+            <strong v-else-if="report.ranked.length>1">{{ $t('بهترین نتیجه تا زمان توقف {a}', { a:report.ranked[0].name }) }}</strong>
+            <strong v-else>{{ $t('فقط {a} موفق بود؛ مقایسه کافی نیست.', { a:report.ranked[0].name }) }}</strong>
+            <span>{{ $t('کمترین پینگ {a} · {b} ms', { a:report.ping.name, b:report.ping.rtt.toFixed(2) }) }}</span>
+            <span>{{ $t('بهترین دانلود {a} · {b} Mbps', { a:report.down.name, b:report.down.download.toFixed(1) }) }}</span>
+            <span>{{ $t('بهترین آپلود {a} · {b} Mbps', { a:report.up.name, b:report.up.upload.toFixed(1) }) }}</span>
           </div>
-          <p>امتیاز نسبی بر اساس میانهٔ ۹ پینگ (۴۰٪)، دانلود (۳۰٪) و آپلود (۳۰٪) است. نتایج ناموفق در رتبه‌بندی وارد نمی‌شوند.</p>
+          <p>{{ $t('امتیاز نسبی بر اساس میانهٔ ۹ پینگ (۴۰٪)، دانلود (۳۰٪) و آپلود (۳۰٪) است. نتایج ناموفق در رتبه‌بندی وارد نمی‌شوند.') }}</p>
           <div class="link-scroll"><table>
-            <thead><tr><th>رتبه</th><th>پروتکل</th><th>پورت</th><th>پینگ ms</th><th>دانلود Mbps</th><th>آپلود Mbps</th><th>امتیاز</th></tr></thead>
+            <thead><tr><th>{{ $t('رتبه') }}</th><th>{{ $t('پروتکل') }}</th><th>{{ $t('پورت') }}</th><th>{{ $t('پینگ ms') }}</th><th>{{ $t('دانلود Mbps') }}</th><th>{{ $t('آپلود Mbps') }}</th><th>{{ $t('امتیاز') }}</th></tr></thead>
             <tbody><tr v-for="(r,i) in report.ranked" :key="r.key"><td>{{i+1}}</td><td>{{r.name}}</td><td>{{r.port||'—'}}</td><td>{{r.rtt.toFixed(2)}}</td><td>{{r.download.toFixed(1)}}</td><td>{{r.upload.toFixed(1)}}</td><td>{{r.score.toFixed(1)}}</td></tr></tbody>
           </table></div>
         </template>
-        <p v-else>هیچ آزمونی کامل نشد. پورت‌ها، دسترسی و نسخهٔ دو سرور را بررسی کنید.</p>
+        <p v-else>{{ $t('هیچ آزمونی کامل نشد. پورت‌ها، دسترسی و نسخهٔ دو سرور را بررسی کنید.') }}</p>
         <div v-for="r in report.failed" :key="r.key" class="row-wrap">
-          <span>{{r.name}} {{r.port||''}} · {{r.error}}</span>
-          <button v-if="enabled.includes(r.key) && report.signature===JSON.stringify([source,destination,labSize])" class="btn" :disabled="invalidPorts || !!active || running" @click="runLab(r.key)">تکرار با تنظیم فعلی</button>
+          <span>{{r.name}} {{r.port||''}} · {{$t(r.error)}}</span>
+          <button v-if="enabled.includes(r.key) && report.signature===JSON.stringify([source,destination,labSize])" class="btn" :disabled="invalidPorts || !!active || running" @click="runLab(r.key)">{{ $t('تکرار با تنظیم فعلی') }}</button>
         </div>
-        <button class="btn" @click="exportLab">دانلود گزارش CSV</button>
+        <button class="btn" @click="exportLab">{{ $t('دانلود گزارش CSV') }}</button>
       </article>
     </section>
-    <section class="card link-compare" dir="rtl">
-      <h2>مقایسهٔ واقعی تونل‌ها</h2>
-      <p v-if="choices.some(x=>x.paths?.length)">در تونل چند IP، ابتدا هر مسیر جدا و سپس همهٔ مسیرهای فعال با هم روی یک جریان Stripe آزمایش می‌شوند. این آزمون حالت سرویس را تغییر نمی‌دهد. نتیجهٔ چند اتصال مستقل می‌تواند متفاوت باشد.</p>
+    <section id="compare-links" class="card link-compare">
+      <h2>{{ $t('مقایسهٔ واقعی تونل‌ها') }}</h2>
+      <p v-if="choices.some(x=>x.paths?.length)">{{ $t('در تونل چند IP، ابتدا هر مسیر جدا و سپس همهٔ مسیرهای فعال با هم روی یک جریان Stripe آزمایش می‌شوند. این آزمون حالت سرویس را تغییر نمی‌دهد. نتیجهٔ چند اتصال مستقل می‌تواند متفاوت باشد.') }}</p>
       <p v-for="g in gains" v-show="!active" :key="g">{{g}}</p>
-      <p>تونل‌های یک جفت سرور را انتخاب کنید. هر دو سمت باید به‌روز باشند. آپلود از کلاینت به سرور است. آزمون‌ها به‌ترتیب اجرا می‌شوند و ممکن است موقتاً روی ترافیک اثر بگذارند.</p>
-      <p v-if="!choices.length">تونل کلاینت با آمار فعال یا لینک نرم‌افزاری مدیریت‌شده پیدا نشد.</p>
+      <p>{{ $t('تونل‌های یک جفت سرور را انتخاب کنید. هر دو سمت باید به‌روز باشند. آپلود از کلاینت به سرور است. آزمون‌ها به‌ترتیب اجرا می‌شوند و ممکن است موقتاً روی ترافیک اثر بگذارند.') }}</p>
+      <p v-if="!choices.length">{{ $t('تونل کلاینت با آمار فعال یا لینک نرم‌افزاری مدیریت‌شده پیدا نشد.') }}</p>
       <label v-for="c in choices" :key="c.key">
         <input type="checkbox" v-model="selected" :disabled="!!active" :value="c.key"> <bdi>{{ c.label }}</bdi>
       </label>
       <div class="row-wrap">
-        <select v-model="size" :disabled="!!active" aria-label="حجم هر جهت">
-          <option v-for="(n,i) in [8,64,256]" :key="n" :value="i+1">{{n}} MiB در هر جهت</option>
+        <select v-model="size" :disabled="!!active" :aria-label="$t('حجم هر جهت')">
+          <option v-for="(n,i) in [8,64,256]" :key="n" :value="i+1">{{ $t('{a} MiB در هر جهت', { a:n }) }}</option>
         </select>
-        <button class="btn primary" :disabled="labBusy || !!active || !selected.length" @click="compareLinks">شروع مقایسه · {{ 2*[8,64,256][size-1]*plan.length }} MiB</button>
-        <button v-if="active" class="btn" @click="stopped=true">توقف بعد از این تست</button>
+        <button class="btn primary" :disabled="labBusy || !!active || !selected.length" @click="compareLinks">{{ $t('شروع مقایسه · {a} MiB', { a:2*[8,64,256][size-1]*plan.length }) }}</button>
+        <button v-if="active" class="btn" @click="stopped=true">{{ $t('توقف بعد از این تست') }}</button>
       </div>
-      <p aria-live="polite" v-if="active">در حال سنجش {{active}} …</p>
-      <p v-for="r in rows.filter(x=>x.error)" :key="r.label">{{r.label}} — {{r.error}}</p>
+      <p aria-live="polite" v-if="active">{{ $t('در حال سنجش {a} …', { a:active }) }}</p>
+      <p v-for="r in rows.filter(x=>x.error)" :key="r.label">{{r.label}} — {{$t(r.error)}}</p>
       <template v-if="ranking.length">
-        <strong v-if="!active && ranking.length>1">بهترین نتیجهٔ موفق · {{ranking[0].label}}</strong>
-        <p>امتیاز نسبی از ۱۰۰ بر اساس میانهٔ ۹ پینگ (۴۰٪)، دانلود (۳۰٪) و آپلود (۳۰٪) روی یک جریان</p>
+        <strong v-if="!active && ranking.length>1">{{ $t('بهترین نتیجهٔ موفق · {a}', { a:ranking[0].label }) }}</strong>
+        <p>{{ $t('امتیاز نسبی از ۱۰۰ بر اساس میانهٔ ۹ پینگ (۴۰٪)، دانلود (۳۰٪) و آپلود (۳۰٪) روی یک جریان') }}</p>
         <div class="link-scroll"><table>
-          <thead><tr><th>تونل</th><th>پینگ ms</th><th>دانلود Mbps</th><th>آپلود Mbps</th><th>امتیاز</th></tr></thead>
+          <thead><tr><th>{{ $t('تونل') }}</th><th>{{ $t('پینگ ms') }}</th><th>{{ $t('دانلود Mbps') }}</th><th>{{ $t('آپلود Mbps') }}</th><th>{{ $t('امتیاز') }}</th></tr></thead>
           <tbody><tr v-for="r in ranking" :key="r.label"><td>{{r.label}}</td><td>{{r.rtt.toFixed(2)}}</td><td>{{r.download.toFixed(1)}}</td><td>{{r.upload.toFixed(1)}}</td><td>{{r.score.toFixed(1)}}</td></tr></tbody>
         </table></div>
       </template>
@@ -362,7 +375,7 @@ onMounted(async () => {
 .link-compare input { width:auto; }
 .link-compare strong { color:#38d9ae; }
 .link-scroll { overflow:auto; }
-.link-scroll table { width:100%; text-align:right; white-space:nowrap; }
+.link-scroll table { width:100%; text-align:start; white-space:nowrap; }
 .link-scroll td,.link-scroll th { padding:10px; }
 
 .row-wrap { display: flex; gap: 8px; flex-wrap: wrap; }

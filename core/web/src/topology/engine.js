@@ -17,6 +17,7 @@ export const KIND = {
   kharej: { name: 'سرور خارج', color: '#4cc3ff', h: 68 },
 };
 export const CABLE = {
+  bond: { name: 'باندینگ چند IP', color: '#39d5cc' },
   direct: { name: 'تانل مستقیم', color: '#6c75e6' },
   reverse: { name: 'تانل معکوس', color: '#f5a524' },
   kernel: { name: 'تانل کرنلی', color: '#f472b6' },
@@ -149,12 +150,30 @@ export function createEngine(canvas, ctx) {
     const isSel = sel && sel.type === 'link' && sel.id === l.id;
     const grp = el('g', { class: 'tp-cable st-' + st + (isSel ? ' sel' : ''), 'data-link': l.id }, cablesG);
     el('line', { x1: sh0.x, y1: sh0.y, x2: sh1.x, y2: sh1.y, class: 'tp-cable-shadow', filter: 'url(#tpSoft)' }, grp);
+    const paths = ctx.pathsFor(l);
+    const spread = paths.length > 1 && ctx.expanded();
+    if (spread) {
+      const dx=e.x-s.x, dy=e.y-s.y, len=Math.hypot(dx,dy)||1;
+      const colors={up:'#3ee0a1',partial:'#ffc564',down:'#ff4d5e',unknown:'#8f9eae',draft:CABLE.bond.color};
+      for (const p of paths) {
+        const offset=(p.id-(paths.length+1)/2)*16*Math.min(cam.z,1.3);
+        const curve=`M${s.x},${s.y} Q${c.x-dy/len*offset},${c.y+dx/len*offset} ${e.x},${e.y}`;
+        const focus=isSel && ctx.focused();
+        const g=el('g', {'data-path':p.id, opacity:focus && focus!==p.id ? 0.22 : 1},grp);
+        const title=el('title',{},g);
+        title.textContent='#'+p.id+' · '+(p.iran||'…')+' ↔ '+(p.abroad||'…')+' · '+t(ctx.statusKey[p.status])+(p.rtt?' · '+p.rtt.toFixed(1)+' ms':'');
+        el('path',{d:curve,class:'tp-cable-hit',style:'stroke-width:7px'},g);
+        el('path',{d:curve,class:'tp-cable-core',stroke:colors[p.status],style:'stroke-width:'+(focus===p.id?5:2.5)+'px'},g);
+        if (p.status==='up') el('path',{d:curve,class:'tp-cable-flow'+(l.reverse?' rev':'')},g);
+      }
+    } else {
     el('path', { d, class: 'tp-cable-hit' }, grp);
     el('path', { d, class: 'tp-cable-under' }, grp);
     el('path', { d, class: 'tp-cable-core', stroke: st === 'down' ? '#ff4d5e' : col, filter: st === 'draft' ? null : 'url(#tpGlow)' }, grp);
     if (st === 'up' || st === 'warn') el('path', { d, class: 'tp-cable-flow' + (l.reverse ? ' rev' : '') }, grp);
+     }
     for (const p of [s, e]) el('circle', { cx: p.x, cy: p.y, r: String(4 * cam.z), fill: col, class: 'tp-plug' }, grp);
-    chip(grp, mid.x, mid.y - 6 * cam.z, ctx.linkLabel(l), 'tp-chip-cable st-' + st, col);
+    chip(grp, mid.x, mid.y - 6 * cam.z, ctx.linkLabel(l) + (paths.length ? ' · '+(l.bond_mode==='stripe'?'Stripe':'Balance')+' ×'+paths.length : ''), 'tp-chip-cable st-' + st, col);
   }
 
   function drawDevice(n) {
@@ -296,7 +315,7 @@ export function createEngine(canvas, ctx) {
       capture(e);
       return;
     }
-    if (linkEl) { ctx.select({ type: 'link', id: linkEl.getAttribute('data-link') }); return; }
+    if (linkEl) { ctx.select({ type: 'link', id: linkEl.getAttribute('data-link'), path:Number(e.target.closest('[data-path]')?.getAttribute('data-path'))||0 }); return; }
     drag = { kind: 'pan', sx: p.x, sy: p.y, cx: cam.x, cy: cam.y, moved: false };
     capture(e);
   }

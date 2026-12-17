@@ -1,3 +1,4 @@
+import { bondSettings } from '../lib/bond.js';
 import { trName } from '../lib/constants.js';
 import { t, i18n } from '../lib/i18n.js';
 import { KERNEL_MODES, CABLE, cableType } from './engine.js';
@@ -22,6 +23,7 @@ export function serialize(topo) {
       server_name: l.server_name || undefined, tls_fragment: l.tls_fragment || undefined, rotate_sec: l.rotate_sec || undefined,
       decoy: l.decoy || undefined, camouflage: l.camouflage || undefined, pad: l.pad || undefined,
       mode: l.mode || undefined, tunnel: l.tunnel || undefined,
+      ...bondSettings(l),
     })),
   };
 }

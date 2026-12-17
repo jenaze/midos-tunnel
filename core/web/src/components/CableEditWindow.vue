@@ -1,4 +1,5 @@
 <script setup>
+import { bondError } from '../lib/bond.js';
 import { ref, reactive, onMounted } from 'vue';
 import { api } from '../lib/api.js';
 import { fail, toast } from '../lib/toast.js';
@@ -68,7 +69,7 @@ async function save() {
       <p class="hint">{{ $t('با ذخیره، تانل با تنظیمات تازه روی هر دو سرور دوباره ساخته می‌شود و کاربرانش چند ثانیه قطع می‌شوند.') }}</p>
       <pre v-if="out" class="logs">{{ out }}</pre>
       <div class="form-actions">
-        <button type="button" class="btn primary" :disabled="busy" @click="save"><span v-if="busy" class="spin"></span><AppIcon v-else name="redo" /> {{ $t('ذخیره و ساخت دوباره') }}</button>
+        <button type="button" class="btn primary" :disabled="busy || !!bondError(l)" @click="save"><span v-if="busy" class="spin"></span><AppIcon v-else name="redo" /> {{ $t('ذخیره و ساخت دوباره') }}</button>
         <button type="button" class="btn" :disabled="busy" @click="emit('close')">{{ $t('بستن') }}</button>
       </div>
     </div>

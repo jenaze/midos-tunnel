@@ -142,3 +142,13 @@ pre.tp-bench-tail { max-height: 200px; font-size: 11px; margin-top: 6px; }
 .tp-node-links { margin: 12px 0 10px; font-size: 12.5px; }
 @media (prefers-reduced-motion: reduce) { .tp-dev.st-installing .tp-dev-body { animation: none; } }
 [dir='ltr'] .tp-sp-bar { margin-left: 0; margin-right: auto; }
+
+.tp-paths { display:grid; gap:7px; padding-block:8px; }
+.tp-paths small { color:var(--ti-2); }
+.tp-path { display:grid; gap:4px; background:rgba(110,145,185,.08); color:inherit; border:1px solid transparent; border-inline-start:3px solid #8f9eae; text-align:start; border-radius:8px; padding:8px; cursor:pointer; font:inherit; }
+.tp-path bdi { font:12px monospace; overflow-wrap:anywhere; }
+.tp-path.up { border-inline-start-color:#3ee0a1; }
+.tp-path.down { border-inline-start-color:#ff4d5e; }
+.tp-path.partial { border-inline-start-color:#ffc564; }
+.tp-path.draft { border-inline-start-color:#39d5cc; }
+.tp-path.focused, .tp-path:hover { background:rgba(57,213,204,.14); outline:1px solid #39d5cc; }
