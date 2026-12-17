@@ -41,7 +41,10 @@ type Config struct {
 	ServerName  string `json:"server_name"`  // SNI presented in the handshake
 	Fingerprint string `json:"fingerprint"`  // browser to imitate: chrome, firefox, safari, edge, random
 	Insecure    bool   `json:"insecure_tls"` // accept any certificate (self-signed origin)
-	Carriers    int    `json:"carriers"`     // parallel carriers to spread streams over
+	BondMode string `json:"bond_mode,omitempty"`
+	BondPaths []BondPath `json:"bond_paths,omitempty"`
+	sourceIP string
+	Carriers int    `json:"carriers"`     // parallel carriers to spread streams over
 	Host        string `json:"host"`         // ws: HTTP Host header, default server_name
 
 	// both sides with transport ws: the secret path of the WebSocket. On the
@@ -415,6 +418,7 @@ func (c *Config) normalize() error {
 		// every WebSocket carrier away
 		return errors.New("camouflage works with the tls transport, not with ws_path / a CDN")
 	}
+	if err := c.normalizeBond(); err != nil { return err }
 	if !c.dials() {
 		if c.Listen == "" && c.TCPListen == "" && c.StealthListen == "" && c.KCPListen == "" && c.QUICListen == "" && c.ICMPListen == "" && c.GRPCListen == "" && c.SSHListen == "" && c.DNSListen == "" {
 			return errors.New("the listening side needs a listener: listen, tcp_listen, stealth_listen, kcp_listen, quic_listen, icmp_listen, dns_listen, grpc_listen or ssh_listen")

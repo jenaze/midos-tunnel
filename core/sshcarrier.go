@@ -46,7 +46,7 @@ func dialSSHCarrier(cfg *Config, ep Endpoint) (*sshConn, net.Conn, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	raw, err := net.DialTimeout("tcp", ep.Server, dialTimeout)
+	raw, err := cfg.dialTCP(ep.Server)
 	if err != nil {
 		return nil, nil, err
 	}

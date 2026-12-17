@@ -179,12 +179,14 @@ func listenDNS(psk, bind string) (*dnsConn, error) {
 	return &dnsConn{c: c, tag: dnsTag(psk), response: true}, nil
 }
 
-func dialDNS(psk, server string) (*dnsConn, net.Addr, error) {
+func dialDNS(psk, server string, src ...string) (*dnsConn, net.Addr, error) {
 	raddr, err := net.ResolveUDPAddr("udp", server)
 	if err != nil {
 		return nil, nil, err
 	}
-	c, err := net.ListenPacket("udp", "0.0.0.0:0")
+	bind := "0.0.0.0:0"
+	if len(src)>0 && src[0]!="" { bind = net.JoinHostPort(src[0],"0") }
+	c, err := net.ListenPacket("udp", bind)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -1266,6 +1266,7 @@ func fleetDirectConfigs(l topoLink, name, iranHost, kharejHost string) (ic, kc *
 	}
 	c := &Config{
 		Mode: "client", Reverse: l.Reverse, PSK: randomToken(24), Name: name,
+		BondMode: l.BondMode, BondPaths: l.BondPaths,
 		Preset: firstNonEmpty(l.Preset, "balance"), Carriers: carriers, MuxVersion: l.MuxVersion,
 		ServerName: firstNonEmpty(strings.TrimSpace(l.ServerName), "www.cloudflare.com"), Fingerprint: "chrome", Insecure: true,
 		TLSFragment: l.TLSFragment, RotateSec: l.RotateSec, Pad: l.Pad,
@@ -1837,11 +1838,13 @@ func cableSettings(l, req topoLink) topoLink {
 	l.Kind, l.Ports, l.UDPPorts = req.Kind, req.Ports, req.UDPPorts
 	if l.Kind == "kernel" {
 		l.Mode = firstNonEmpty(req.Mode, "esp")
+		l.BondMode, l.BondPaths = "", nil
 		l.Transport, l.Port, l.Reverse, l.Preset, l.Carriers, l.MuxVersion = "", 0, false, "", 0, 0
 		l.cableStealth = cableStealth{}
 		return l
 	}
 	l.Mode = ""
+	l.BondMode, l.BondPaths = req.BondMode, req.BondPaths
 	l.Transport, l.Port, l.Reverse = firstNonEmpty(req.Transport, "tls"), req.Port, req.Reverse
 	l.Preset, l.Carriers, l.MuxVersion = firstNonEmpty(req.Preset, "balance"), req.Carriers, req.MuxVersion
 	l.cableStealth = req.cableStealth

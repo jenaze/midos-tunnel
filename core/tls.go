@@ -51,7 +51,7 @@ func dialTLS(cfg *Config, ep Endpoint) (net.Conn, net.Conn, error) {
 }
 
 func dialTLSWithin(cfg *Config, ep Endpoint, timeout time.Duration) (net.Conn, net.Conn, error) {
-	raw, err := net.DialTimeout("tcp", ep.Server, dialTimeout)
+	raw, err := cfg.dialTCP(ep.Server)
 	if err != nil {
 		return nil, nil, err
 	}

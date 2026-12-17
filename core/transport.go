@@ -47,6 +47,7 @@ type linkInfo struct {
 // carrier is one transport connection plus what is known about its path.
 type carrier struct {
 	net.Conn
+	path int
 	ep    Endpoint
 	since time.Time
 	probe func() linkInfo // nil when the transport cannot measure its path
@@ -73,14 +74,14 @@ func dialCarrier(cfg *Config, ep Endpoint) (*carrier, error) {
 		}
 		c.Conn, c.probe = conn, tcpProbe(raw)
 	case "tcp":
-		raw, err := net.DialTimeout("tcp", ep.Server, dialTimeout)
+		raw, err := cfg.dialTCP(ep.Server)
 		if err != nil {
 			return nil, err
 		}
 		tuneTCP(raw)
 		c.Conn, c.probe = raw, tcpProbe(raw)
 	case "stealth":
-		raw, err := net.DialTimeout("tcp", ep.Server, dialTimeout)
+		raw, err := cfg.dialTCP(ep.Server)
 		if err != nil {
 			return nil, err
 		}
@@ -92,16 +93,28 @@ func dialCarrier(cfg *Config, ep Endpoint) (*carrier, error) {
 		}
 		c.Conn, c.probe = sc, tcpProbe(raw)
 	case "kcp":
-		s, err := kcp.DialWithOptions(ep.Server, kcpBlock(cfg.PSK), cfg.KCPDataShards, cfg.KCPParityShards)
+		var s *kcp.UDPSession
+		var pc *net.UDPConn
+		var err error
+		if cfg.sourceIP == "" {
+			s,err = kcp.DialWithOptions(ep.Server, kcpBlock(cfg.PSK), cfg.KCPDataShards, cfg.KCPParityShards)
+		} else {
+			var addr *net.UDPAddr
+			pc,addr,err = cfg.boundUDP(ep.Server)
+			if err != nil { return nil,err }
+			s,err = kcp.NewConn2(addr,kcpBlock(cfg.PSK),cfg.KCPDataShards,cfg.KCPParityShards,pc)
+			if err != nil { pc.Close() }
+		}
 		if err != nil {
 			return nil, err
 		}
 		tuneKCP(cfg, s)
+		c.Conn, c.probe = s, kcpProbe(s)
+		if pc != nil { c.Conn = &icmpSession{UDPSession:s,pc:pc} }
 		if _, err := s.Write([]byte{dialerHello}); err != nil {
-			_ = s.Close()
+			_ = c.Close()
 			return nil, err
 		}
-		c.Conn, c.probe = s, kcpProbe(s)
 	case "icmp":
 		pc, raddr, err := dialICMP(cfg.PSK, ep.Server)
 		if err != nil {
@@ -120,7 +133,7 @@ func dialCarrier(cfg *Config, ep Endpoint) (*carrier, error) {
 		}
 		c.Conn, c.probe = &icmpSession{UDPSession: s, pc: pc}, kcpProbe(s)
 	case "dns":
-		pc, raddr, err := dialDNS(cfg.PSK, ep.Server)
+		pc, raddr, err := dialDNS(cfg.PSK, ep.Server,cfg.sourceIP)
 		if err != nil {
 			return nil, err
 		}
@@ -605,7 +618,17 @@ func dialQUIC(cfg *Config, ep Endpoint) (*quicConn, error) {
 		NextProtos:         []string{"h3"},
 		MinVersion:         tls.VersionTLS13,
 	}
-	qc, err := quic.DialAddr(ctx, ep.Server, tc, quicConfig())
+	var qc *quic.Conn
+	var err error
+	if cfg.sourceIP == "" {
+		qc,err = quic.DialAddr(ctx, ep.Server, tc, quicConfig())
+	} else {
+		pc,addr,e := cfg.boundUDP(ep.Server)
+		if e != nil { return nil,e }
+		qc,err = quic.Dial(ctx,pc,addr,tc,quicConfig())
+		if err != nil { pc.Close(); return nil,err }
+		context.AfterFunc(qc.Context(),func(){ pc.Close() })
+	}
 	if err != nil {
 		return nil, err
 	}

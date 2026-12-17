@@ -163,7 +163,7 @@ func (c *grpcConn) SetWriteDeadline(t time.Time) error { return c.dl.set(t) }
 // dialGRPC opens one TLS connection with a browser's ClientHello (ALPN h2) and
 // makes the streaming call on it.
 func dialGRPC(cfg *Config, ep Endpoint) (*grpcConn, net.Conn, error) {
-	raw, err := net.DialTimeout("tcp", ep.Server, dialTimeout)
+	raw, err := cfg.dialTCP(ep.Server)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -48,7 +48,9 @@ type topoLink struct {
 	UDPPorts  string `json:"udp_ports,omitempty"`
 	Reverse   bool   `json:"reverse,omitempty"`
 	Preset    string `json:"preset,omitempty"`
-	Carriers  int    `json:"carriers,omitempty"`
+	BondMode string `json:"bond_mode,omitempty"`
+	BondPaths []BondPath `json:"bond_paths,omitempty"`
+	Carriers int    `json:"carriers,omitempty"`
 	// direct cables: the multiplexer version both ends use (0 or 1 = v1, 2)
 	MuxVersion int `json:"mux_version,omitempty"`
 	cableStealth

@@ -736,7 +736,7 @@ func peerConfig(c *Config, host string) (*Config, []string, error) {
 	p := &Config{
 		PSK: c.PSK, Name: c.Name, Reverse: c.Reverse, Preset: c.Preset,
 		ServerName: c.ServerName, Fingerprint: c.Fingerprint, Insecure: true,
-		Carriers: c.Carriers, Host: c.Host, WSPath: c.WSPath, GRPCService: c.GRPCService,
+		BondMode: c.BondMode, BondPaths: c.BondPaths, Carriers: c.Carriers, Host: c.Host, WSPath: c.WSPath, GRPCService: c.GRPCService,
 		TLSFragment: c.TLSFragment, Shape: c.Shape, RotateSec: c.RotateSec,
 		KCPDataShards: c.KCPDataShards, KCPParityShards: c.KCPParityShards,
 		ProxyProtocol: c.ProxyProtocol, StallSec: c.StallSec,

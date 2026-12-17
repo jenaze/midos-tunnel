@@ -253,7 +253,7 @@ func (p *carrierPool) maintain(idx int) {
 			return
 		default:
 		}
-		c, err := dialAuthenticated(p.cfg, &stats.good)
+		c, err := dialSlot(p.cfg, idx)
 		var fresh *session
 		if err == nil {
 			fresh, err = newSession(p.cfg, c)
@@ -371,7 +371,7 @@ func runClient(cfg *Config) error {
 		log.Printf("reverse mode: waiting for the server to open carriers")
 		go func() {
 			errCh <- listenCarriers(cfg, func(c *carrier) {
-				if !auth.ok(cfg, c) {
+				if !auth.ok(cfg, c) || !acceptSlot(cfg,c) {
 					return
 				}
 				s, err := newSession(cfg, c)
@@ -410,7 +410,7 @@ func serveLocal(cfg *Config, pool *carrierPool, local net.Conn, remote uint16) {
 	if t, ok := local.(*net.TCPConn); ok {
 		_ = t.SetNoDelay(true)
 	}
-	st, err := pool.stream()
+	st, err := pool.openTCP()
 	if err != nil {
 		log.Printf("no carrier for :%d: %v", remote, err)
 		return

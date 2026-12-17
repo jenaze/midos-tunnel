@@ -15,6 +15,7 @@ import (
 )
 
 type linkResult struct {
+	Paths int `json:"paths,omitempty"`
 	RTT float64 `json:"rtt"`
 	Upload float64 `json:"upload"`
 	Download float64 `json:"download"`
@@ -137,7 +138,23 @@ func (p *carrierPool) linkTest(w http.ResponseWriter,r *http.Request) {
 		return
 	}
 	defer linkBusy.Store(false)
-	st,err := p.stream()
+	lane,_:=strconv.Atoi(r.URL.Query().Get("lane"))
+	var st net.Conn
+	paths:=1
+	switch {
+	case lane==-1 && p.cfg.BondMode!="":
+		live:=p.livePaths()
+		paths=len(live)
+		st,err=openBond(live)
+	case lane>0 && p.cfg.BondMode!="":
+		for _,s:=range p.livePaths() {
+			if s.c.path==lane { st,err=s.OpenStream(); break }
+		}
+	case lane==0:
+		st,err=p.openTCP()
+		if b,ok:=st.(*bondConn); ok { paths=len(b.lanes) }
+	}
+	if st==nil { err=fmt.Errorf("path unavailable") }
 	if err != nil {
 		http.Error(w,"no carrier",503)
 		return
@@ -146,6 +163,7 @@ func (p *carrierPool) linkTest(w http.ResponseWriter,r *http.Request) {
 	stop := context.AfterFunc(r.Context(), func(){ _ = st.Close() })
 	defer stop()
 	res,err := measureLink(st,byte(code))
+	res.Paths=paths
 	if err != nil {
 		http.Error(w,"test failed",502)
 		return
@@ -160,8 +178,9 @@ func (s *panelServer) handleLinkTest(w http.ResponseWriter,r *http.Request) {
 		ID string
 		Link string
 		Size int
+		Lane int
 	}
-	if readJSON(r,&req) != nil || req.Size < 1 || req.Size > 3 {
+	if readJSON(r,&req) != nil || req.Size < 1 || req.Size > 3 || req.Lane < -1 || req.Lane > maxPaths {
 		jsonError(w,400,"invalid test")
 		return
 	}
@@ -184,7 +203,7 @@ func (s *panelServer) handleLinkTest(w http.ResponseWriter,r *http.Request) {
 			cmd := fmt.Sprintf(`f=/etc/Midos-tunnel/tunnels/%s.json
 addr=$(sed -n 's/.*"stats_listen": *"\([^"]*\)".*/\1/p' "$f")
 echo "$addr" | grep -Eq '^127\.0\.0\.1:[0-9]{1,5}$' || exit 1
-curl -q --noproxy '*' -fsS -m 90 -X POST -H 'X-Midos-Test: 1' "http://$addr/link-test?size=%d"`,l.Tunnel,req.Size)
+curl -q --noproxy '*' -fsS -m 90 -X POST -H 'X-Midos-Test: 1' "http://$addr/link-test?size=%d&lane=%d"`,l.Tunnel,req.Size,req.Lane)
 			out,err := runOut(ctx,fleetExecFor(s,n),cmd)
 			if err == nil {
 				_ = json.Unmarshal([]byte(out),&result)
@@ -197,7 +216,7 @@ curl -q --noproxy '*' -fsS -m 90 -X POST -H 'X-Midos-Test: 1' "http://$addr/link
 			host,port,err := net.SplitHostPort(c.StatsListen)
 			num,e := strconv.ParseUint(port,10,16)
 			if err == nil && e == nil && net.ParseIP(host).IsLoopback() {
-				url := fmt.Sprintf("http://%s/link-test?size=%d",net.JoinHostPort(host,strconv.Itoa(int(num))),req.Size)
+				url := fmt.Sprintf("http://%s/link-test?size=%d&lane=%d",net.JoinHostPort(host,strconv.Itoa(int(num))),req.Size,req.Lane)
 				q,err := http.NewRequestWithContext(ctx,"POST",url,nil)
 				if err == nil {
 					q.Header.Set("X-Midos-Test","1")

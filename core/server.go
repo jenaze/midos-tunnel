@@ -48,7 +48,7 @@ func runServer(cfg *Config) error {
 		return runReverseServer(cfg, allowed, allowedUDP)
 	}
 	return listenCarriers(cfg, func(c *carrier) {
-		if auth.ok(cfg, c) {
+		if auth.ok(cfg, c) && acceptSlot(cfg,c) {
 			serveCarrier(cfg, c, allowed, allowedUDP)
 		}
 	})
@@ -63,7 +63,7 @@ func runReverseServer(cfg *Config, allowed, allowedUDP map[uint16]string) error 
 		go func() {
 			backoff := time.Second
 			for {
-				c, err := dialAuthenticated(cfg, &stats.good)
+				c, err := dialSlot(cfg, i)
 				if err == nil {
 					start := time.Now()
 					serveCarrier(cfg, c, allowed, allowedUDP)
@@ -161,10 +161,13 @@ func openTLSSession(cfg *Config, raw net.Conn, tc *tls.Config) (net.Conn, error)
 const wsSniffWait = 700 * time.Millisecond
 
 func handleStream(cfg *Config, st *smux.Stream, allowed, allowedUDP map[uint16]string) {
-	defer st.Close()
-
 	_ = st.SetReadDeadline(time.Now().Add(10 * time.Second))
 	kind, port, user, err := readStreamOpen(st)
+	if err == nil && kind == kindBond {
+		joinBond(cfg, st, allowed)
+		return
+	}
+	defer st.Close()
 	if err != nil {
 		return
 	}
@@ -183,6 +186,10 @@ func handleStream(cfg *Config, st *smux.Stream, allowed, allowedUDP map[uint16]s
 		handleUDPStream(dst, st, port)
 		return
 	}
+	forwardTCP(cfg, st, allowed, port, user)
+}
+
+func forwardTCP(cfg *Config, st net.Conn, allowed map[uint16]string, port uint16, user *net.TCPAddr) {
 	target, ok := allowed[port]
 	if !ok {
 		log.Printf("refused stream to port %d (not in the allowed list)", port)
