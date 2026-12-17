@@ -177,7 +177,9 @@ step_binary() {
     local old="$BIN"
     [[ -x "$old" ]] || old="$LEGACY_BIN"
     [[ -x "$old" ]] && "$old" -version 2>&1 | awk '{print $2}' > "${TMP}/old.version"
-    install -m 755 "${TMP}/${ASSET}" "${BIN}.new" && mv -f "${BIN}.new" "$BIN"
+    install -m 755 "${TMP}/${ASSET}" "${BIN}.new" || return 1
+    "${BIN}.new" -version >/dev/null 2>&1 || { rm -f "${BIN}.new"; return 1; }
+    mv -f "${BIN}.new" "$BIN" || return 1
     "$BIN" -version 2>&1 | awk '{print $2}' > "${TMP}/new.version"
 }
 

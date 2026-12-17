@@ -44,7 +44,7 @@ jobs:
         with:
           go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
-      - run: npm ci && npm run build
+      - run: npm ci && node --test test/*.test.js && npm run build
         working-directory: core/web
       - run: go test -timeout 8m ./...
         working-directory: core

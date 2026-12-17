@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
+	"strings"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -130,4 +132,59 @@ func TestReplenishLostSlot(t *testing.T) {
 	old := wait(nil)
 	_ = old.Close()
 	wait(old)
+}
+
+func TestUDPQueueLimits(t *testing.T) {
+	f := newUDPFlow()
+	defer f.close()
+	buf := make([]byte, 32768)
+	for range udpQueueBytes/len(buf) {
+		if !f.enqueue(buf) {
+			t.Fatal("queue full too early")
+		}
+	}
+	if f.enqueue([]byte{1}) {
+		t.Fatal("queue exceeded retained byte budget")
+	}
+	if n := testing.AllocsPerRun(100, func(){ f.enqueue(buf) }); n != 0 {
+		t.Fatalf("dropping a packet allocated %v objects", n)
+	}
+}
+
+func TestFleetPortBatchAndRecovery(t *testing.T) {
+	cfg := &Config{Mode: "client", Ports: []string{"45000-65535"}, UDPPorts: []string{"45000"}}
+	cmd, err := deployCommand("sample", cfg, []string{"45002/tcp","45000/udp","45000/tcp","45001/tcp","45001/tcp"})
+	if err != nil { t.Fatal(err) }
+	if !strings.Contains(cmd, "45000-45002/tcp 45000/udp") || !strings.Contains(cmd, "45000-65535; do") || len(cmd)>15000 {
+		t.Fatal("port ranges were not compacted")
+	}
+	if _, err := exec.LookPath("bash"); err != nil { t.Skip("bash unavailable") }
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sample.json")
+	if err := os.WriteFile(path, []byte("original"), 0600); err != nil { t.Fatal(err) }
+	cmd = strings.ReplaceAll(cmd, "/etc/Midos-tunnel/tunnels", dir)
+	cmd = strings.ReplaceAll(cmd, "/etc/systemd/system/midos-tunnel@.service", "/bin/true")
+	cmd = strings.ReplaceAll(cmd, remoteBin, "/bin/true")
+	cmd = `systemctl() {
+  echo "$*" >> calls
+  case "$1" in
+    restart) return 1 ;;
+    is-active) [[ "$3" != midos-veil* ]] ;;
+    *) return 0 ;;
+  esac
+}
+ss() { echo "$*" >> calls; }
+ufw() { echo "Status: inactive"; }
+firewall-cmd() { return 1; }
+` + cmd
+	c := exec.Command("bash", "-c", cmd)
+	c.Dir = dir
+	c.Stdin = strings.NewReader("replacement")
+	out, err := c.CombinedOutput()
+	if err == nil { t.Fatal("expected a failed restart") }
+	b, _ := os.ReadFile(path)
+	calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
+	if string(b)!="original" || !strings.Contains(string(calls),"\nstart midos-tunnel@sample\n") || strings.Count(string(calls),"-Hln")!=2 {
+		t.Fatalf("restore failed: %s %s %s", b,calls,out)
+	}
 }

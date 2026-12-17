@@ -1354,54 +1354,135 @@ const deployScript = `set -e
 NAME=%[1]s
 BIN=` + remoteBin + `
 [ -x "$BIN" ] || { echo "midos-tunnel is not installed on this server"; exit 1; }
-systemctl stop "midos-tunnel@$NAME" >/dev/null 2>&1 || true
-systemctl disable --now "midos-veil@$NAME" >/dev/null 2>&1 || true
-for p in %[2]s; do
-  if ss -lntu "sport = :$p" 2>/dev/null | tail -n +2 | grep -q .; then echo "port $p is already in use on this server"; exit 3; fi
-done
-install -d -m 700 /etc/Midos-tunnel/tunnels
-tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT
-cat > "$tmp"
-"$BIN" -config "$tmp" -check
-install -m 600 "$tmp" "/etc/Midos-tunnel/tunnels/$NAME.json"
+dir=/etc/Midos-tunnel/tunnels
+install -d -m 700 "$dir"
+file="$dir/$NAME.json"
+work=$(mktemp -d "$dir/.apply-XXXXXXXX")
+unit="midos-tunnel@$NAME"
+legacy="midos-veil@$NAME"
+active=0; wasLegacy=0; enabled=0; changed=0; stopped=0
+finish() {
+  rc=$?
+  set +e
+  if [ "$rc" -ne 0 ] && [ "$stopped" = 1 ]; then
+    if [ "$changed" = 1 ]; then
+      systemctl stop "$unit" >/dev/null 2>&1
+      if [ -f "$work/old" ]; then
+        mv -f "$work/old" "$file" || { echo "recovery copy at $work/old"; exit "$rc"; }
+      else
+        rm -f "$file"
+      fi
+      if [ "$enabled" = 0 ]; then systemctl disable "$unit" >/dev/null 2>&1; fi
+    fi
+    if [ "$active" = 1 ]; then systemctl start "$unit" || echo "previous unit could not restart"; fi
+    if [ "$wasLegacy" = 1 ]; then systemctl start "$legacy" || echo "legacy restart failed"; fi
+  fi
+  rm -rf -- "$work"
+  exit "$rc"
+}
+trap finish EXIT
+cat > "$work/new"
+chmod 600 "$work/new"
+"$BIN" -config "$work/new" -check
+if [ -f "$file" ]; then cp -p "$file" "$work/old"; fi
+if systemctl is-active --quiet "$unit"; then active=1; fi
+if systemctl is-active --quiet "$legacy"; then wasLegacy=1; fi
+if systemctl is-enabled --quiet "$unit"; then enabled=1; fi
+stopped=1
+if [ "$active" = 1 ]; then systemctl stop "$unit"; fi
+if [ "$wasLegacy" = 1 ]; then systemctl stop "$legacy"; fi
+# Take one socket snapshot per protocol, even for thousands of forwarded ports.
+check_ports() {
+  ss -Hln"$1" > "$work/listeners"
+  awk 'NR==FNR { split($1,r,"-"); end=r[2] ? r[2] : r[1]; for(i=r[1];i<=end;i++) want[i]=1; next }
+       { sub(/^.*:/,"",$4); if ($4 in want) { print "port " $4 " is already in use"; exit 3 } }' "$work/ports" "$work/listeners"
+}
+for p in %[2]s; do echo "$p"; done > "$work/ports"
+if [ -s "$work/ports" ]; then check_ports t; fi
+for p in %[5]s; do echo "$p"; done > "$work/ports"
+if [ -s "$work/ports" ]; then check_ports u; fi
+mv -f "$work/new" "$file"
+changed=1
 if [ ! -f /etc/systemd/system/midos-tunnel@.service ]; then
 cat > /etc/systemd/system/midos-tunnel@.service <<'UNIT'
 %[4]sUNIT
 fi
+fw=none; reload=0
+if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+  fw=ufw
+elif command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+  fw=firewalld
+fi
 for p in %[3]s; do
-  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
-    ufw allow "$p" >/dev/null
-  elif command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
-    firewall-cmd -q --permanent --add-port="$p" && firewall-cmd -q --reload
+  if [ "$fw" = ufw ]; then
+    ufw allow "${p/-/:}" >/dev/null
+  elif [ "$fw" = firewalld ]; then
+    firewall-cmd -q --permanent --add-port="$p"
+    reload=1
   fi
 done
+if [ "$reload" = 1 ]; then firewall-cmd -q --reload; fi
 systemctl daemon-reload
 systemctl enable "midos-tunnel@$NAME" >/dev/null 2>&1
 systemctl restart "midos-tunnel@$NAME"
 sleep 2
 if ! systemctl is-active --quiet "midos-tunnel@$NAME"; then journalctl -u "midos-tunnel@$NAME" -n 20 --no-pager; exit 1; fi
+systemctl disable "$legacy" >/dev/null 2>&1 || true
 echo "tunnel $NAME is running"
 `
 
-func listenPorts(c *Config) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, a := range boundAddrs(c) {
-		_, addr, _ := strings.Cut(a, " ")
-		_, p, err := net.SplitHostPort(addr)
-		if err == nil && p != "" && !seen[p] {
-			seen[p] = true
-			out = append(out, p)
+func portRanges(ports []int, suffix string) []string {
+	sort.Ints(ports)
+	var ranges []string
+	for i := 0; i < len(ports); {
+		first, last := ports[i], ports[i]
+		i++
+		for i < len(ports) && ports[i] <= last+1 {
+			last = ports[i]
+			i++
 		}
+		label := strconv.Itoa(first)
+		if last != first {
+			label += "-" + strconv.Itoa(last)
+		}
+		ranges = append(ranges, label+suffix)
 	}
-	return out
+	return ranges
+}
+
+func deployCommand(name string, c *Config, open []string) (string, error) {
+	if !tunnelNameRE.MatchString(name) {
+		return "", errors.New("bad tunnel name")
+	}
+	bind, rules := map[string][]int{}, map[string][]int{}
+	for _, entry := range boundAddrs(c) {
+		proto, addr, _ := strings.Cut(entry, " ")
+		_, port, err := net.SplitHostPort(addr)
+		if err != nil { return "", err }
+		n, err := parsePort(port)
+		if err != nil { return "", err }
+		bind[proto] = append(bind[proto], int(n))
+	}
+	for _, entry := range open {
+		port, proto, _ := strings.Cut(entry, "/")
+		n, err := parsePort(port)
+		if err != nil || (proto != "tcp" && proto != "udp") {
+			return "", fmt.Errorf("invalid port rule %q", entry)
+		}
+		rules[proto] = append(rules[proto], int(n))
+	}
+	firewall := append(portRanges(rules["tcp"], "/tcp"), portRanges(rules["udp"], "/udp")...)
+	return fmt.Sprintf(deployScript, shQuote(name), strings.Join(portRanges(bind["tcp"], ""), " "),
+		strings.Join(firewall, " "), tunnelUnitTemplate, strings.Join(portRanges(bind["udp"], ""), " ")), nil
 }
 
 func deployTunnel(ctx context.Context, e fleetEnd, name string, c *Config, open []string) (string, error) {
-	body, _ := json.MarshalIndent(c, "", "  ")
-	cmd := fmt.Sprintf(deployScript, shQuote(name), strings.Join(listenPorts(c), " "), strings.Join(open, " "), tunnelUnitTemplate)
+	body, err := json.MarshalIndent(c, "", "  ")
+	if err != nil { return "", err }
+	cmd, err := deployCommand(name, c, open)
+	if err != nil { return "", err }
 	var out bytes.Buffer
-	err := e.ex.Run(ctx, cmd, bytes.NewReader(body), &out)
+	err = e.ex.Run(ctx, cmd, bytes.NewReader(body), &out)
 	return tailLines(out.String(), 30), err
 }
 

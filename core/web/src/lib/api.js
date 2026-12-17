@@ -24,7 +24,7 @@ export const translate = (m) => (isFa() ? MESSAGES[m] || m : t(m));
 // api calls the panel. A 401 ends the session (the app falls back to the
 // login screen) unless the caller asked to stay quiet.
 export async function api(method, path, body, opts = {}) {
-  const init = { method, headers: { 'X-Midos': '1' }, credentials: 'same-origin', cache: 'no-store' };
+  const init = { method, signal: opts.signal, headers: { 'X-Midos': '1' }, credentials: 'same-origin', cache: 'no-store' };
   if (body instanceof FormData) init.body = body;
   else if (body !== undefined) {
     init.body = JSON.stringify(body);

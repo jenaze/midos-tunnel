@@ -18,6 +18,7 @@ import (
 )
 
 type counters struct {
+	dropped       atomic.Uint64
 	up, down      atomic.Uint64 // bytes towards the service / towards the user
 	total, active atomic.Int64  // streams (TCP connections or UDP flows)
 }
@@ -78,6 +79,7 @@ type carrierDoc struct {
 }
 
 type portDoc struct {
+	Dropped uint64 `json:"udp_queue_drops,omitempty"`
 	Proto   string `json:"proto"`
 	Port    int    `json:"port"`
 	Up      uint64 `json:"bytes_up"`
@@ -120,7 +122,7 @@ func (s *tunnelStats) snapshot(cfg *Config) statsDoc {
 		proto, num := key[:3], key[4:]
 		n, _ := strconv.Atoi(num)
 		d.Ports = append(d.Ports, portDoc{Proto: proto, Port: n,
-			Up: c.up.Load(), Down: c.down.Load(), Streams: c.total.Load(), Active: c.active.Load()})
+			Dropped: c.dropped.Load(), Up: c.up.Load(), Down: c.down.Load(), Streams: c.total.Load(), Active: c.active.Load()})
 	}
 	if s.lastErr != "" {
 		d.LastError, d.LastErrorAt = s.lastErr, s.lastErrAt.Unix()

@@ -170,12 +170,13 @@ async function showPeer() {
       <div class="card-head"><h3><AppIcon name="net" /> {{ $t('ترافیک پورت‌ها') }}</h3></div>
       <div v-if="sm.s && sm.s.ports.length" class="table-wrap">
         <table>
-          <thead><tr><th>PROTO</th><th>PORT</th><th>UP</th><th>DOWN</th><th>ACTIVE</th><th>TOTAL</th></tr></thead>
+          <thead><tr><th>PROTO</th><th>PORT</th><th>UP</th><th>DOWN</th><th>ACTIVE</th><th>TOTAL</th><th>UDP QUEUE DROPS</th></tr></thead>
           <tbody>
             <tr v-for="p in sm.s.ports" :key="p.proto + p.port">
               <td>{{ p.proto.toUpperCase() }}</td><td class="ltr">{{ p.port }}</td>
               <td class="num">{{ bytes(p.bytes_up) }}</td><td class="num">{{ bytes(p.bytes_down) }}</td>
               <td class="num">{{ fa(p.streams_active) }}</td><td class="num">{{ fa(p.streams_total) }}</td>
+              <td class="num">{{ p.proto==='udp' ? fa(p.udp_queue_drops || 0) : '—' }}</td>
             </tr>
           </tbody>
         </table>

@@ -1,5 +1,6 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue';
+import { makeReport, csvCell } from '../lib/benchmark.js';
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { api } from '../lib/api.js';
 import { fail, toast } from '../lib/toast.js';
 import { fa, ms } from '../lib/format.js';
@@ -14,6 +15,13 @@ import AppIcon from '../components/AppIcon.vue';
 // through and how fast, before committing to a transport. It runs from this
 // server or from one of the fleet's; a tunnel the designer built between two
 // other servers is tested from the end that dials, toward the other.
+const requests = new AbortController();
+const options = {signal:requests.signal};
+onBeforeUnmount(() => {
+  cancelLab.value = true;
+  stopped.value = true;
+  requests.abort();
+});
 const defaults = { tcp:45101,tls:45102,ws:45103,stealth:45104,grpc:45105,ssh:45106,kcp:45107,quic:45108,dns:45109,icmp:0,gre:45111,fou:45112,esp:45113,espudp:45114,ipsec:45115 };
 const protocols = Object.keys(defaults);
 const labNodes = ref([]);
@@ -28,14 +36,6 @@ const cancelLab = ref(false);
 const invalidPorts = computed(() => enabled.value.some(k => k!=='icmp' && (!Number.isInteger(labPorts.value[k]) || labPorts.value[k]<1 || labPorts.value[k]>65535)));
 const labBusy = computed(()=>!!current.value);
 function labName(id) { return labNodes.value.find(n=>n.id===id)?.label || id; }
-function makeReport(list) {
-  const valid = list.filter(x=>x.rtt>0 && x.upload>0 && x.download>0);
-  if (!valid.length) return { ranked:[],failed:list };
-  const winner = (key,sign) => [...valid].sort((a,b)=>sign*(a[key]-b[key]))[0];
-  const ping = winner('rtt',1), down = winner('download',-1), up = winner('upload',-1);
-  const ranked = valid.map(x=>({...x,score:40*ping.rtt/x.rtt+30*x.download/down.download+30*x.upload/up.upload})).sort((a,b)=>b.score-a.score);
-  return { ranked, failed:list.filter(x=>!valid.includes(x)), ping,down,up };
-}
 async function runLab(single = '') {
   if (labBusy.value || active.value || running.value || !source.value || !destination.value || source.value===destination.value || !enabled.value.length || invalidPorts.value) return;
   const keys = single ? [single] : protocols.filter(k=>enabled.value.includes(k));
@@ -47,13 +47,13 @@ async function runLab(single = '') {
   report.value=null;
   try {
     for (const [i,key] of keys.entries()) {
-      if (cancelLab.value) break;
+      if (cancelLab.value || requests.signal.aborted) break;
       const port=labPorts.value[key];
       current.value=(i+1)+' / '+keys.length+' · '+key.toUpperCase();
-      const item={key,name:key.toUpperCase(),port};
+      const item={key,name:key.toUpperCase(),port,when:new Date().toLocaleString("fa-IR")};
       try {
-        const data=await api('POST','/api/protocol-probe',{from:source.value,to:destination.value,protocol:key,port,size:labSize.value});
-        if (!(data.rtt>0 && data.download>0 && data.upload>0)) throw new Error('نتیجه ناقص');
+        const data=await api('POST','/api/protocol-probe',{from:source.value,to:destination.value,protocol:key,port,size:labSize.value},options);
+        if (![data.rtt,data.download,data.upload].every(v=>Number.isFinite(v) && v>0)) throw new Error('نتیجه ناقص');
         list.push({...item,...data});
       } catch(e) { list.push({...item,error:e.message || String(e)}); }
     }
@@ -64,8 +64,8 @@ async function runLab(single = '') {
 }
 function exportLab() {
   const lines=[['source_to_destination','date','MiB_each_direction','protocol','port','rtt_ms','download_mbps','upload_mbps','score','error']];
-  for (const r of [...report.value.ranked,...report.value.failed]) lines.push([report.value.label,report.value.when,report.value.volume,r.name,r.port||'',r.rtt,r.download,r.upload,r.score,r.error]);
-  const csv=lines.map(row=>row.map(v=>'"'+String(v??'').replace(/^[=+@-]/,"'const TCP_TRANSPORTS").replaceAll('"','""')+'"').join(',')).join('\r\n');
+  for (const r of [...report.value.ranked,...report.value.failed]) lines.push([report.value.label,r.when,report.value.volume,r.name,r.port||'',r.rtt,r.download,r.upload,r.score,r.error]);
+  const csv = lines.map(row => row.map(csvCell).join(',')).join('\r\n');
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
   a.download='midos-protocols-'+Date.now()+'.csv';
@@ -84,23 +84,16 @@ const size = ref(2);
 const active = ref('');
 const rows = ref([]);
 const stopped = ref(false);
-const ranking = computed(() => {
-  const valid = rows.value.filter(x => x.rtt > 0 && x.upload > 0 && x.download > 0);
-  const low = Math.min(...valid.map(x => x.rtt));
-  const up = Math.max(...valid.map(x => x.upload));
-  const down = Math.max(...valid.map(x => x.download));
-  return valid.map(x => ({ ...x, score: 40*low/x.rtt + 30*x.upload/up + 30*x.download/down }))
-    .sort((a,b) => b.score-a.score);
-});
+const ranking = computed(() => makeReport(rows.value).ranked);
 async function compareLinks() {
   rows.value = [];
   stopped.value = false;
   try {
     for (const item of choices.value.filter(x => selected.value.includes(x.key))) {
-      if (stopped.value) break;
+      if (stopped.value || requests.signal.aborted) break;
       active.value = item.label;
       try {
-        const data = await api('POST','/api/link-test',{id:item.id || '',link:item.link || '',size:size.value});
+        const data = await api('POST','/api/link-test',{id:item.id || '',link:item.link || '',size:size.value},options);
         rows.value.push({label:item.label,...data});
       } catch (e) {
         rows.value.push({label:item.label,error:e.message || String(e)});
@@ -148,7 +141,7 @@ async function run() {
   if (!rows.length) { toast(t('حداقل یک پورت اضافه کنید'), 'err'); return; }
   running.value = true;
   result.value = null;
-  try { result.value = await api('POST', '/api/benchmark', { host: host.value.trim(), from: from.value, ports: rows }); }
+  try { result.value = await api('POST', '/api/benchmark', { host: host.value.trim(), from: from.value, ports: rows },options); }
   catch (e) { fail(e); }
   running.value = false;
 }
@@ -235,7 +228,8 @@ onMounted(async () => {
         <p>{{report.when}} · {{report.volume}} MiB در هر جهت · {{report.ranked.length}} موفق از {{report.list.length}}</p>
         <template v-if="report.ranked.length">
           <div class="lab-grid">
-            <strong v-if="report.ranked.length>1">برندهٔ کلی {{report.ranked[0].name}} · {{report.ranked[0].score.toFixed(1)}} از ۱۰۰</strong>
+            <strong v-if="report.ranked.length>1 && !report.aborted">برندهٔ کلی {{report.ranked[0].name}} · {{report.ranked[0].score.toFixed(1)}} از ۱۰۰</strong>
+            <strong v-else-if="report.ranked.length>1">بهترین نتیجه تا زمان توقف {{report.ranked[0].name}}</strong>
             <strong v-else>فقط {{report.ranked[0].name}} موفق بود؛ مقایسه کافی نیست.</strong>
             <span>کمترین پینگ {{report.ping.name}} · {{report.ping.rtt.toFixed(2)}} ms</span>
             <span>بهترین دانلود {{report.down.name}} · {{report.down.download.toFixed(1)}} Mbps</span>

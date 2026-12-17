@@ -24,6 +24,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -92,6 +93,7 @@ const udpQueue = 256
 
 type udpFlow struct {
 	out  chan []byte
+	queued atomic.Int64
 	last atomic.Int64 // unix nanoseconds of the last datagram either way
 
 	closeOnce sync.Once
@@ -104,6 +106,26 @@ func newUDPFlow() *udpFlow {
 	f := &udpFlow{out: make(chan []byte, udpQueue), done: make(chan struct{})}
 	f.touch()
 	return f
+}
+
+// Limit retained payload even for nearly 64 KiB datagrams. Each flow has one producer.
+const udpQueueBytes = 512 << 10
+
+func (f *udpFlow) enqueue(data []byte) bool {
+	size := int64(len(data))
+	if len(f.out) == cap(f.out) || f.queued.Load()+size > udpQueueBytes {
+		return false
+	}
+	p := make([]byte, len(data))
+	copy(p, data)
+	f.queued.Add(size)
+	select {
+	case f.out <- p:
+		return true
+	case <-f.done:
+		f.queued.Add(-size)
+		return false
+	}
 }
 
 func (f *udpFlow) touch() { f.last.Store(time.Now().UnixNano()) }
@@ -126,7 +148,7 @@ func (f *udpFlow) close() {
 // run opens the flow's stream and pumps datagrams both ways. It runs in its
 // own goroutine, so a carrier that cannot connect stalls only this flow and
 // never the socket's read loop (which would starve every other client).
-func (f *udpFlow) run(pool *carrierPool, m portMap, pc *net.UDPConn, addr *net.UDPAddr) {
+func (f *udpFlow) run(pool *carrierPool, m portMap, pc *net.UDPConn, addr netip.AddrPort) {
 	defer f.close()
 	st, err := pool.stream()
 	if err != nil {
@@ -160,7 +182,7 @@ func (f *udpFlow) run(pool *carrierPool, m portMap, pc *net.UDPConn, addr *net.U
 				return
 			}
 			f.touch()
-			if _, err := pc.WriteToUDP(in[:k], addr); err != nil {
+			if _, err := pc.WriteToUDPAddrPort(in[:k], addr); err != nil {
 				return
 			}
 			ctr.down.Add(uint64(k))
@@ -172,6 +194,8 @@ func (f *udpFlow) run(pool *carrierPool, m portMap, pc *net.UDPConn, addr *net.U
 		case <-f.done:
 			return
 		case p := <-f.out:
+			f.queued.Add(-int64(len(p)))
+			_ = st.SetWriteDeadline(time.Now().Add(udpIdle))
 			if writeFrame(st, p) != nil {
 				return
 			}
@@ -189,8 +213,9 @@ func serveUDPPort(pool *carrierPool, m portMap) error {
 	log.Printf("relaying udp :%d -> remote udp %d", m.local, m.remote)
 
 	var mu sync.Mutex
-	flows := map[string]*udpFlow{}
-	drop := func(key string, f *udpFlow) {
+	ctr := stats.port("udp", m.remote)
+	flows := map[netip.AddrPort]*udpFlow{}
+	drop := func(key netip.AddrPort, f *udpFlow) {
 		mu.Lock()
 		if flows[key] == f {
 			delete(flows, key)
@@ -211,7 +236,7 @@ func serveUDPPort(pool *carrierPool, m portMap) error {
 			case <-stop:
 				mu.Lock()
 				left := flows
-				flows = make(map[string]*udpFlow)
+				flows = make(map[netip.AddrPort]*udpFlow)
 				mu.Unlock()
 				for _,f := range left {
 					f.close()
@@ -236,28 +261,25 @@ func serveUDPPort(pool *carrierPool, m portMap) error {
 
 	buf := make([]byte, maxDatagram)
 	for {
-		n, addr, err := pc.ReadFromUDP(buf)
+		n, addr, err := pc.ReadFromUDPAddrPort(buf)
 		if err != nil {
 			return err
 		}
-		key := addr.String()
+		key := addr
 		mu.Lock()
 		f := flows[key]
 		if f == nil {
 			f = newUDPFlow()
 			flows[key] = f
-			go func(key string, f *udpFlow, addr *net.UDPAddr) {
+			go func(key netip.AddrPort, f *udpFlow) {
 				defer drop(key, f)
-				f.run(pool, m, pc, addr)
-			}(key, f, addr)
+				f.run(pool, m, pc, key)
+			}(key, f)
 		}
 		f.touch()
 		mu.Unlock()
-		p := make([]byte, n)
-		copy(p, buf[:n])
-		select {
-		case f.out <- p:
-		default: // queue full: drop, as a congested UDP path would
+		if !f.enqueue(buf[:n]) {
+			ctr.dropped.Add(1)
 		}
 	}
 }
@@ -302,6 +324,7 @@ func handleUDPStream(target string, st *smux.Stream, port uint16) {
 				return
 			}
 			last.Store(time.Now().UnixNano())
+			_ = st.SetWriteDeadline(time.Now().Add(udpIdle))
 			if writeFrame(st, buf[:n]) != nil {
 				return
 			}
