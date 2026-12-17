@@ -133,13 +133,12 @@ export function createEngine(canvas, ctx) {
     if (color) el('rect', { x: bb.x - 7, y: bb.y - 3, width: '2.5', height: bb.height + 6, fill: color }, g);
   }
 
-  function drawCable(l) {
+  function drawCable(l, lane) {
     const a = nodeById(l.a), b = nodeById(l.b);
     if (!a || !b) return;
     const dist = Math.hypot(a.x - b.x, a.y - b.y);
     const s = P(a.x, a.y, 6), e = P(b.x, b.y, 6);
-    const group = topo.links.filter(x => (x.a === l.a && x.b === l.b) || (x.a === l.b && x.b === l.a));
-    const lane = group.findIndex(x => x.id === l.id);
+
     const c = P((a.x + b.x) / 2, (a.y + b.y) / 2, 34 + dist * 0.2 + 88 * lane);
     const mid = { x: 0.25 * s.x + 0.5 * c.x + 0.25 * e.x, y: 0.25 * s.y + 0.5 * c.y + 0.25 * e.y };
     const sh0 = P(a.x, a.y, 0), sh1 = P(b.x, b.y, 0);
@@ -241,7 +240,13 @@ export function createEngine(canvas, ctx) {
     const key = [cam.x, cam.y, cam.z, cam.r, ext, sz].join('|');
     if (key !== floorKey) { floorKey = key; drawFloor(ext); }
     clear(cablesG);
-    for (const l of topo.links) drawCable(l);
+    const lanes = new Map();
+    for (const l of topo.links) {
+      const pair = JSON.stringify([l.a, l.b].sort());
+      const lane = lanes.get(pair) || 0;
+      drawCable(l, lane);
+      lanes.set(pair, lane + 1);
+    }
     clear(devsG);
     // painter's order: far devices first
     const sorted = topo.nodes.slice().sort((a, b) => { const [ax, ay] = rot(a.x, a.y), [bx, by] = rot(b.x, b.y); return (ax + ay) - (bx + by); });
