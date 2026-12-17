@@ -336,6 +336,32 @@ func runClient(cfg *Config) error {
 	if err != nil {
 		return err
 	}
+	// Reserve the full mapping before opening carriers or starting any relays.
+	// An occupied port should not leave a partial service behind.
+	tcp := make([]net.Listener, 0, len(maps))
+	udp := make([]*net.UDPConn, 0, len(udpMaps))
+	defer func() {
+		for _, ln := range tcp {
+			_ = ln.Close()
+		}
+		for _, pc := range udp {
+			_ = pc.Close()
+		}
+	}()
+	for _, m := range maps {
+		ln, err := net.Listen("tcp", fmt.Sprintf(":%d", m.local))
+		if err != nil {
+			return fmt.Errorf("listen %d: %w", m.local, err)
+		}
+		tcp = append(tcp, ln)
+	}
+	for _, m := range udpMaps {
+		pc, err := net.ListenUDP("udp", &net.UDPAddr{Port: int(m.local)})
+		if err != nil {
+			return fmt.Errorf("listen udp %d: %w", m.local, err)
+		}
+		udp = append(udp, pc)
+	}
 	pool := newCarrierPool(cfg)
 	defer pool.closeAll()
 	go serveStats(cfg, pool)
@@ -358,15 +384,12 @@ func runClient(cfg *Config) error {
 		}()
 	}
 
-	for _, m := range udpMaps {
-		go func(m portMap) { errCh <- serveUDPPort(pool, m) }(m)
+	log.Printf("relaying %d TCP and %d UDP ports", len(tcp), len(udp))
+	for i, m := range udpMaps {
+		go func() { errCh <- serveUDPPort(pool, m, udp[i]) }()
 	}
-	for _, m := range maps {
-		ln, err := net.Listen("tcp", fmt.Sprintf(":%d", m.local))
-		if err != nil {
-			return fmt.Errorf("listen %d: %w", m.local, err)
-		}
-		log.Printf("relaying :%d -> remote %d", m.local, m.remote)
+	for i, m := range maps {
+		ln := tcp[i]
 		go func(ln net.Listener, m portMap) {
 			defer ln.Close()
 			for {

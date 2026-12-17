@@ -1490,7 +1490,14 @@ func removeTunnelOn(ctx context.Context, e fleetEnd, name string) (string, error
 	if !tunnelNameRE.MatchString(name) {
 		return "", errors.New("bad tunnel name")
 	}
-	cmd := fmt.Sprintf(`N=%s; systemctl disable --now "midos-tunnel@$N" "midos-veil@$N" >/dev/null 2>&1 || true; rm -f "/etc/Midos-tunnel/tunnels/$N.json"; echo "tunnel $N removed"`, shQuote(name))
+	cmd := fmt.Sprintf(`set -e
+N=%s
+for unit in "midos-tunnel@$N" "midos-veil@$N"; do
+  state=$(systemctl show "$unit" -p LoadState --value)
+  if [ "$state" != not-found ]; then systemctl disable --now "$unit"; fi
+done
+rm -f "/etc/Midos-tunnel/tunnels/$N.json"
+echo "tunnel $N removed"`, shQuote(name))
 	out, err := runOut(ctx, e.ex, cmd)
 	return out, err
 }

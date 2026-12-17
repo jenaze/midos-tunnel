@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"crypto/tls"
 	"log"
+	"math/rand"
 	"net"
 	"time"
 
@@ -63,15 +64,20 @@ func runReverseServer(cfg *Config, allowed, allowedUDP map[uint16]string) error 
 			backoff := time.Second
 			for {
 				c, err := dialAuthenticated(cfg, &stats.good)
-				if err != nil {
+				if err == nil {
+					start := time.Now()
+					serveCarrier(cfg, c, allowed, allowedUDP)
+					if time.Since(start) >= time.Second {
+						backoff = time.Second
+						continue
+					}
+				} else {
 					stats.setError(err)
-					log.Printf("carrier: %v (retrying in %s)", err, backoff)
-					time.Sleep(backoff/2 + time.Duration(time.Now().UnixNano()%int64(backoff/2)))
-					backoff = min(backoff*2, 30*time.Second)
-					continue
 				}
-				backoff = time.Second
-				serveCarrier(cfg, c, allowed, allowedUDP)
+				wait := backoff/2 + time.Duration(rand.Int63n(int64(backoff/2)))
+				log.Printf("carrier failed or closed early (retrying in %s): %v", wait, err)
+				time.Sleep(wait)
+				backoff = min(backoff*2, 30*time.Second)
 			}
 		}()
 	}

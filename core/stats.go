@@ -160,7 +160,13 @@ func serveStats(cfg *Config, pools ...*carrierPool) {
 		_ = json.NewEncoder(w).Encode(stats.snapshot(cfg))
 	})
 	srv := &http.Server{Addr: cfg.StatsListen, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-	if err := srv.ListenAndServe(); err != nil {
+	if len(pools) > 0 {
+		go func() {
+			<-pools[0].stop
+			_ = srv.Close()
+		}()
+	}
+	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Printf("stats endpoint: %v", err)
 	}
 }

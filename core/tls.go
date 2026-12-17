@@ -18,8 +18,7 @@ import (
 	utls "github.com/refraction-networking/utls"
 )
 
-// tlsHandshakeTimeout bounds the TLS handshake on a fresh carrier. A variable
-// so tests can shorten it.
+// tlsHandshakeTimeout bounds the TLS handshake on a fresh carrier.
 const tlsHandshakeTimeout = 15 * time.Second
 
 // fingerprints maps a friendly name to a browser ClientHello.

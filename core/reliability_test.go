@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"strings"
@@ -187,4 +188,35 @@ firewall-cmd() { return 1; }
 	if string(b)!="original" || !strings.Contains(string(calls),"\nstart midos-tunnel@sample\n") || strings.Count(string(calls),"-Hln")!=2 {
 		t.Fatalf("restore failed: %s %s %s", b,calls,out)
 	}
+}
+
+func TestPanelContentRevalidation(t *testing.T) {
+	h := panelStatic()
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Header.Set("Accept-Encoding", "gzip;q=0, identity")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	tag := w.Header().Get("ETag")
+	if tag == "" || tag == "\""+version+"\"" || w.Header().Get("Content-Encoding") != "" {
+		t.Fatalf("unexpected headers %v", w.Header())
+	}
+	r.Header.Set("If-None-Match", tag)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 304 || w.Body.Len() != 0 { t.Fatal("failed cache validation") }
+}
+
+func TestFailedStartupReleasesPorts(t *testing.T) {
+	busy, err := net.ListenUDP("udp", &net.UDPAddr{})
+	if err != nil { t.Fatal(err) }
+	defer busy.Close()
+	port := freePort(t)
+	c := &Config{Mode:"client", PSK:testPSK, Endpoints:[]Endpoint{{"tcp","127.0.0.1:1"}},
+		Ports:[]string{fmt.Sprint(port)}, UDPPorts:[]string{fmt.Sprint(busy.LocalAddr().(*net.UDPAddr).Port)}}
+	if err := runClient(c); err == nil || !strings.Contains(err.Error(),"listen udp") {
+		t.Fatalf("expected UDP conflict: %v", err)
+	}
+	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	if err != nil { t.Fatal(err) }
+	ln.Close()
 }

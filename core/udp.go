@@ -20,7 +20,6 @@ package main
 import (
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"net"
@@ -204,13 +203,8 @@ func (f *udpFlow) run(pool *carrierPool, m portMap, pc *net.UDPConn, addr netip.
 	}
 }
 
-func serveUDPPort(pool *carrierPool, m portMap) error {
-	pc, err := net.ListenUDP("udp", &net.UDPAddr{Port: int(m.local)})
-	if err != nil {
-		return fmt.Errorf("listen udp %d: %w", m.local, err)
-	}
+func serveUDPPort(pool *carrierPool, m portMap, pc *net.UDPConn) error {
 	defer pc.Close()
-	log.Printf("relaying udp :%d -> remote udp %d", m.local, m.remote)
 
 	var mu sync.Mutex
 	ctr := stats.port("udp", m.remote)
