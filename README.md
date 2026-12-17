@@ -4,6 +4,8 @@
 
 # Midos Tunnel
 
+[**راهنمای اتصال دو سرور و تمام منوها**](docs/guide-fa.md) · [**Full user guide**](docs/guide-en.md)
+
 **Fast, stealthy Iran ⇄ abroad tunnels with a complete web panel**<br>
 Direct, reverse and kernel tunnels · fleet management from one "mother" server · 3D network designer
 
