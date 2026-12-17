@@ -7,7 +7,7 @@
 **Fast, stealthy Iran ⇄ abroad tunnels with a complete web panel**<br>
 Direct, reverse and kernel tunnels · fleet management from one "mother" server · 3D network designer
 
-[![Release](https://img.shields.io/github/v/release/1Rootzen/midos-tunnel?style=flat-square&color=3d45aa)](https://github.com/1Rootzen/midos-tunnel/releases/latest)
+[![Midos release](https://github.com/jenaze/midos-tunnel/actions/workflows/release.yml/badge.svg)](https://github.com/jenaze/midos-tunnel/actions/workflows/release.yml)
 [![Platform](https://img.shields.io/badge/platform-linux%20amd64%20%7C%20arm64-3d45aa?style=flat-square)](#requirements)
 [![Go](https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white)](core/go.mod)
 [![License](https://img.shields.io/badge/license-source--available-8f96f0?style=flat-square)](LICENSE)
@@ -18,13 +18,25 @@ Direct, reverse and kernel tunnels · fleet management from one "mother" server 
 
 </div>
 
-## Install in one line
+## Install from this fork · نصب از همین فورک
+
+[**GitHub Actions → Midos release**](https://github.com/jenaze/midos-tunnel/actions/workflows/release.yml) · [**Releases**](https://github.com/jenaze/midos-tunnel/releases)
+
+<div dir="rtl">
+
+با حساب گیت‌هاب وارد شوید. از آخرین اجرای موفق مربوط به نسخهٔ موردنظر، در بخش **Artifacts** روی **midos-linux** بزنید. فایل `midos-linux.zip` را به هر دو سرور منتقل کنید. روی هر سرور لینوکسی با دسترسی root، در یک پوشهٔ خالی حاوی فایل ZIP و با ابزار `unzip` اجرا کنید.
+
+</div>
+
+Sign in to GitHub and download **midos-linux** under **Artifacts** from a successful run for your chosen revision. Copy the ZIP to both Linux servers. Run as root in a fresh directory containing only the ZIP, with `unzip` installed.
 
 ```bash
-f=/tmp/midos-install.sh; for u in https://github.com/1Rootzen/midos-tunnel/releases/latest/download https://gcore.jsdelivr.net/gh/1Rootzen/midos-tunnel@main https://testingcf.jsdelivr.net/gh/1Rootzen/midos-tunnel@main; do curl -fsSL --connect-timeout 10 -m 90 "$u/install.sh" -o $f && break; done && bash $f
+unzip midos-linux.zip -d midos-linux && cd midos-linux && bash ./setup.sh
 ```
 
-Run it as root on a Linux server. It asks nothing, shows a progress bar, and ends with the panel link, user name and password.
+`setup.sh` verifies SHA-256 checksums and uses the bundled binaries. System packages may still require internet access. This works before a public release is available.
+
+این روش پیش از انتشار عمومی هم کار می‌کند. نصب‌کننده ابتدا صحت فایل‌ها را بررسی می‌کند و باینری را از همان بسته می‌خواند. ممکن است برای نصب وابستگی‌های سیستم به اینترنت نیاز باشد.
 
 ---
 
@@ -36,7 +48,7 @@ Run it as root on a Linux server. It asks nothing, shows a progress bar, and end
 
 | | |
 |---|---|
-| 🧭 **Web panel** | English and Persian (switch any time; English by default), installs in one line. Random port and secret path, captcha login, self-signed TLS or a free Let's Encrypt certificate from Settings. |
+| 🧭 **Web panel** | English and Persian (switch any time; English by default), includes a bundle installer. Random port and secret path, captcha login, self-signed TLS or a free Let's Encrypt certificate from Settings. |
 | 🔁 **Three tunnel types** | **Direct** (the Iran server dials out), **reverse** (the abroad server dials in — no open port needed abroad) and **kernel** tunnels (ESP / ESP over UDP / MOI / FOU / full IPsec) with up to 32 abroad servers per Iran hub. |
 | 🛰️ **10 transports** | TLS with a real browser fingerprint, WebSocket and gRPC (CDN friendly), plain TCP, Stealth (random bytes on the wire), KCP + FEC and QUIC over UDP, DNS-shaped UDP, ICMP (ping only) and SSH. **Camouflage:** whoever connects without the tunnel's key is handed, before any handshake, to a real site and sees its genuine certificate; plus random padding, a split TLS hello, renewed connections and a one-click **Maximum stealth**. |
 | ⚡ **Built for bad links** | Several parallel carriers per tunnel, fallback endpoints, speed presets, UDP forwarding and PROXY protocol v2 so services see the user's real IP. A user connection that stops reading is closed after two minutes, so it cannot freeze the carrier for everyone else, and multiplexer version 2 gives every user its own flow control. |
@@ -63,33 +75,38 @@ Run it as root on a Linux server. It asks nothing, shows a progress bar, and end
 
 - Linux with systemd: Ubuntu 20.04+ or Debian 11+ recommended (Rocky / Alma / CentOS work for the panel and the direct and reverse tunnels)
 - amd64 or arm64, root access
-- Outbound access to `github.com` for install and updates (or a mirror, see below)
+- Access to system package repositories. The bundle includes Linux binaries for amd64 and arm64.
 
 ### Install, update, uninstall
 
+Use the ZIP instructions above for a new installation or update. Keep both ends on the same build. The panel retains its existing address and credentials on update.
+
+**After a public release is published**, run this command as root in a fresh directory to install or update from the [latest release](https://github.com/jenaze/midos-tunnel/releases/latest). Drafts and Actions artifacts do not populate this URL.
+
 ```bash
-# install, or update to the latest release (an existing panel keeps its address and password);
-# tries GitHub first, then two jsDelivr mirrors that still answer from inside Iran
-f=/tmp/midos-install.sh; for u in https://github.com/1Rootzen/midos-tunnel/releases/latest/download https://gcore.jsdelivr.net/gh/1Rootzen/midos-tunnel@main https://testingcf.jsdelivr.net/gh/1Rootzen/midos-tunnel@main; do curl -fsSL --connect-timeout 10 -m 90 "$u/install.sh" -o $f && break; done && bash $f
-
-# or straight from a jsDelivr mirror (testingcf.jsdelivr.net works too)
-bash <(curl -fsSL https://gcore.jsdelivr.net/gh/1Rootzen/midos-tunnel@main/install.sh)
-
-# remove everything Midos Tunnel installed (preview first with --dry-run)
-bash <(curl -fsSL https://github.com/1Rootzen/midos-tunnel/releases/latest/download/uninstall.sh)
+curl -fsSL https://github.com/jenaze/midos-tunnel/releases/latest/download/install.sh -o install.sh && bash ./install.sh
 ```
 
-The installer installs the system packages, downloads the `midos-tunnel` binary and checks its SHA-256, prepares the kernel-tunnel base (modules, BBR, forwarding) and starts the panel as the `midos-tunnel-panel` service. It opens the panel port in `ufw` / `firewalld` if one is active. It never flushes firewall tables and never touches x-ui, xray, SSH or other software.
+Preview removal from the extracted bundle directory. Uncomment the second line only if you intend to uninstall.
+
+```bash
+bash ./uninstall.sh --dry-run
+# bash ./uninstall.sh
+```
+
+The installer installs the system packages, loads the `midos-tunnel` binary and checks its SHA-256, prepares the kernel-tunnel base (modules, BBR, forwarding) and starts the panel as the `midos-tunnel-panel` service. It opens the panel port in `ufw` / `firewalld` if one is active. It never flushes firewall tables and never touches x-ui, xray, SSH or other software.
+
+`MIDOS_VERSION` and `MIDOS_MIRROR` only apply to online installs. Replace `vX.Y.Z` with a published tag.
 
 | Variable | Effect |
 |---|---|
-| `MIDOS_VERSION=v2.6.9` | install a specific release instead of the latest |
+| `MIDOS_VERSION=vX.Y.Z` | install a specific release instead of the latest |
 | `MIDOS_MIRROR=https://…` | download the release files from a mirror |
 | `MIDOS_PANEL_PORT=2053` | panel port on first install (random otherwise) |
 | `MIDOS_NO_KERNEL=1` | skip the kernel-tunnel base |
 | `MIDOS_RESET_PASSWORD=1` | on an update, also print a new panel password |
 
-Example: `MIDOS_PANEL_PORT=2053 bash <(curl -fsSL https://github.com/1Rootzen/midos-tunnel/releases/latest/download/install.sh)`
+Example for a first installation from the extracted ZIP as root — `MIDOS_PANEL_PORT=2053 bash ./setup.sh`
 
 Useful commands on the server:
 
@@ -109,12 +126,24 @@ Midos-tunnel.sh            # interactive kernel-tunnel menu
 3. **Network designer**: drag a cable between an Iran server and an abroad server, choose **direct**, **reverse** or **kernel**, then **Apply**.
 4. Or build a single tunnel by hand from **Tunnels → New tunnel** on the Iran server; the panel prints the one command to run on the other side.
 
+### Build an installable package
+
+Open [Midos release](https://github.com/jenaze/midos-tunnel/actions/workflows/release.yml), choose **Run workflow**, select `main` and enter an unused version such as `3.0.1`. Leave **Create draft GitHub release** off for an artifact only. Enable it to prepare a draft. After **verify** and **package** succeed, download **midos-linux**. Artifacts expire. To make the release installer available, review and publish the draft under [Releases](https://github.com/jenaze/midos-tunnel/releases).
+
+### Multi-IP bonding and benchmarks
+
+In the tunnel editor or a direct software link, open **باندینگ چند IP · TCP**. Choose **Balance** to distribute TCP connections or experimental **Stripe** to split one TCP connection across paths. A slow or lost path can slow or interrupt a striped stream.
+
+Use one transport endpoint and 2–8 unique Iran/abroad IPv4 pairs in the same order on both ends. Repeat an IP on the single-address side. The dialer binds the Iran IP in direct mode and the abroad IP in reverse mode. Assign the source IPs locally and allow the listener port on all destination addresses. Bonding uses Mux v2 and excludes ICMP and kernel tunnels.
+
+In **مقایسهٔ واقعی تونل‌ها**, select the client tunnel with statistics enabled and start the comparison. The panel tests each path in sequence, then tests active paths together using Stripe even in Balance mode. Check RTT, download and upload separately. Shared capacity can limit gains.
+
 ### Build from source
 
 Requires Go 1.26+ and Node.js 20+.
 
 ```bash
-git clone https://github.com/1Rootzen/midos-tunnel.git
+git clone https://github.com/jenaze/midos-tunnel.git
 cd midos-tunnel/core/web && npm ci && npm run build      # builds the panel into core/panelweb
 cd .. && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o midos-tunnel .
 go test ./...
@@ -152,7 +181,7 @@ Pull requests are welcome.
 
 | | |
 |---|---|
-| 🧭 **پنل تحت وب** | دو زبانهٔ انگلیسی و فارسی (پیش‌فرض انگلیسی؛ با یک دکمه عوض می‌شود) و نصب یک‌خطی. پورت تصادفی و مسیر مخفی، ورود با کد امنیتی، گواهی self-signed یا گواهی رایگان Let's Encrypt از بخش تنظیمات. |
+| 🧭 **پنل تحت وب** | دو زبانهٔ انگلیسی و فارسی (پیش‌فرض انگلیسی؛ با یک دکمه عوض می‌شود) و نصب از بسته. پورت تصادفی و مسیر مخفی، ورود با کد امنیتی، گواهی self-signed یا گواهی رایگان Let's Encrypt از بخش تنظیمات. |
 | 🔁 **سه نوع تانل** | **مستقیم** (سرور ایران به خارج وصل می‌شود)، **معکوس** (سرور خارج به ایران وصل می‌شود؛ روی خارج پورت باز لازم نیست) و **کرنلی** (ESP، ESP روی UDP، MOI، FOU، IPsec کامل) با حداکثر ۳۲ سرور خارج برای هر سرور ایران. |
 | 🛰️ **۱۰ ترنسپورت** | TLS با اثرانگشت واقعی مرورگر، WebSocket و gRPC (سازگار با CDN)، TCP ساده، Stealth (روی سیم فقط بایت تصادفی)، KCP+FEC و QUIC روی UDP، UDP شبیه DNS، ICMP (جایی که فقط ping باز است) و SSH. **استتار:** هر کس بدون کلید تانل وصل شود، پیش از هر دست‌دهی به یک سایت واقعی سپرده می‌شود و گواهی اصلی آن را می‌بیند؛ همراه با پرکردن تصادفی ترافیک، شکستن ClientHello، نو کردن اتصال‌ها و دکمهٔ یک‌کلیکی **حداکثر امنیت**. |
 | ⚡ **مناسب مسیرهای ضعیف** | چند حامل موازی برای هر تانل، مسیرهای پشتیبان، پریست سرعت، انتقال UDP و پروتکل PROXY v2 تا سرویس‌ها IP واقعی کاربر را ببینند. اتصال کاربری که دیگر داده نمی‌خواند بعد از دو دقیقه بسته می‌شود تا حامل را برای بقیه از کار نیندازد، و نسخهٔ ۲ مالتی‌پلکسر به هر کاربر کنترل جریان جدا می‌دهد. |
@@ -175,25 +204,28 @@ Pull requests are welcome.
 
 ### نصب، به‌روزرسانی و حذف
 
-با کاربر root روی سرور لینوکسی اجرا کنید:
+برای نصب یا به‌روزرسانی، مراحل ابتدای صفحه را روی هر دو سرور با یک نسخه انجام دهید. هنگام به‌روزرسانی، آدرس و اطلاعات ورود پنل حفظ می‌شوند.
+
+**پس از انتشار عمومی** می‌توانید دستور زیر را با کاربر root در پوشه‌ای خالی اجرا کنید. این دستور فایل نصب [آخرین انتشار عمومی](https://github.com/jenaze/midos-tunnel/releases/latest) را می‌گیرد. پیش‌نویس و بستهٔ Actions در این آدرس در دسترس نیستند.
 
 ```bash
-# نصب یا به‌روزرسانی به آخرین نسخه (پنل موجود آدرس و رمزش را نگه می‌دارد)؛
-# اول از گیت‌هاب، و اگر جواب نداد از دو آینهٔ jsDelivr که از داخل ایران باز هستند
-f=/tmp/midos-install.sh; for u in https://github.com/1Rootzen/midos-tunnel/releases/latest/download https://gcore.jsdelivr.net/gh/1Rootzen/midos-tunnel@main https://testingcf.jsdelivr.net/gh/1Rootzen/midos-tunnel@main; do curl -fsSL --connect-timeout 10 -m 90 "$u/install.sh" -o $f && break; done && bash $f
-
-# یا مستقیم از آینهٔ jsDelivr (testingcf.jsdelivr.net هم کار می‌کند)
-bash <(curl -fsSL https://gcore.jsdelivr.net/gh/1Rootzen/midos-tunnel@main/install.sh)
-
-# حذف کامل (اول با --dry-run پیش‌نمایش بگیرید)
-bash <(curl -fsSL https://github.com/1Rootzen/midos-tunnel/releases/latest/download/uninstall.sh)
+curl -fsSL https://github.com/jenaze/midos-tunnel/releases/latest/download/install.sh -o install.sh && bash ./install.sh
 ```
 
-نصب‌کننده بسته‌های سیستمی را نصب می‌کند، باینری `midos-tunnel` را دانلود و SHA-256 آن را بررسی می‌کند، پایهٔ تانل کرنلی (ماژول‌ها، BBR، forwarding) را آماده می‌کند و پنل را به‌صورت سرویس `midos-tunnel-panel` راه می‌اندازد. اگر `ufw` یا `firewalld` فعال باشد، پورت پنل را باز می‌کند. هرگز جدول‌های فایروال را پاک نمی‌کند و به x-ui، xray، SSH یا نرم‌افزارهای دیگر دست نمی‌زند. در پایان آدرس پنل، نام کاربری و رمز را نشان می‌دهد.
+برای پیش‌نمایش حذف، دستور اول را در پوشهٔ استخراج‌شدهٔ بسته اجرا کنید. فقط برای حذف واقعی، علامت `#` ابتدای دستور دوم را بردارید.
+
+```bash
+bash ./uninstall.sh --dry-run
+# bash ./uninstall.sh
+```
+
+نصب‌کننده بسته‌های سیستمی را نصب می‌کند، باینری `midos-tunnel` را از بسته یا ریلیز دریافت و SHA-256 آن را بررسی می‌کند، پایهٔ تانل کرنلی (ماژول‌ها، BBR، forwarding) را آماده می‌کند و پنل را به‌صورت سرویس `midos-tunnel-panel` راه می‌اندازد. اگر `ufw` یا `firewalld` فعال باشد، پورت پنل را باز می‌کند. هرگز جدول‌های فایروال را پاک نمی‌کند و به x-ui، xray، SSH یا نرم‌افزارهای دیگر دست نمی‌زند. در پایان آدرس پنل، نام کاربری و رمز را نشان می‌دهد.
+
+متغیرهای `MIDOS_VERSION` و `MIDOS_MIRROR` فقط برای نصب آنلاین هستند. به جای `vX.Y.Z` برچسب یک نسخهٔ منتشرشده را وارد کنید.
 
 | متغیر | کاربرد |
 |---|---|
-| `MIDOS_VERSION=v2.6.9` | نصب یک نسخهٔ مشخص به‌جای آخرین نسخه |
+| `MIDOS_VERSION=vX.Y.Z` | نصب یک نسخهٔ مشخص به‌جای آخرین نسخه |
 | `MIDOS_MIRROR=https://…` | دانلود فایل‌های ریلیز از یک میرور |
 | `MIDOS_PANEL_PORT=2053` | پورت پنل در نصب اول (در غیر این صورت تصادفی) |
 | `MIDOS_NO_KERNEL=1` | آماده نکردن پایهٔ تانل کرنلی |
@@ -217,12 +249,33 @@ Midos-tunnel.sh            # منوی تانل کرنلی
 3. **طراحی شبکه**: بین یک سرور ایران و یک سرور خارج کابل بکشید، نوع **مستقیم**، **معکوس** یا **کرنلی** را انتخاب و **اعمال** کنید.
 4. یا یک تانل را دستی از **تانل‌ها ← تانل جدید** روی سرور ایران بسازید؛ پنل یک دستور برای اجرا روی طرف مقابل می‌دهد.
 
+### ساخت بستهٔ نصب و انتشار
+
+۱. در [Midos release](https://github.com/jenaze/midos-tunnel/actions/workflows/release.yml) روی **Run workflow** بزنید و شاخهٔ `main` را انتخاب کنید.
+
+۲. شمارهٔ نسخه‌ای استفاده‌نشده مانند `3.0.1` وارد کنید. برای ساخت بسته فقط، گزینهٔ **Create draft GitHub release** را خاموش بگذارید. برای ساخت پیش‌نویس انتشار، آن را فعال کنید.
+
+۳. پس از موفقیت **verify** و **package**، بستهٔ **midos-linux** را از **Artifacts** دریافت کنید. بسته‌ها تاریخ انقضا دارند. برای فعال شدن نصب از آخرین ریلیز، پیش‌نویس را در [Releases](https://github.com/jenaze/midos-tunnel/releases) بررسی و منتشر کنید.
+
+### باندینگ چند IP و مقایسهٔ مسیرها
+
+در فرم تونل یا تنظیمات لینک نرم‌افزاری مستقیم، بخش **باندینگ چند IP · TCP** را باز کنید.
+
+- **Balance** اتصال‌های TCP جدید را به نوبت بین مسیرهای فعال توزیع می‌کند. برای تست چنداتصالی از این حالت شروع کنید.
+- **Stripe** داده‌های یک اتصال TCP را میان مسیرها تقسیم می‌کند. این حالت آزمایشی است و کندی یا قطع یک مسیر ممکن است جریان جاری را کند یا قطع کند.
+
+یک مقصد با پورت حامل تعیین کنید و ۲ تا ۸ جفت IPv4 یکتا را با ترتیب و حالت یکسان در دو سمت وارد کنید. اگر فقط یک سمت چند IP دارد، آدرس سمت دیگر را در ردیف‌ها تکرار کنید. اگر هر دو سمت چند IP دارند، می‌توانید از دکمهٔ **ساخت همهٔ ترکیب‌ها** استفاده کنید.
+
+در حالت مستقیم، IP مبدأ روی سرور ایران و در حالت معکوس روی سرور خارج تنظیم می‌شود. آدرس‌های مبدأ باید روی سرور موجود باشند و پورت شنونده روی همهٔ آدرس‌های مقصد در دسترس باشد. باندینگ از Mux v2 استفاده می‌کند و شامل ICMP و تونل‌های کرنلی نمی‌شود.
+
+در بخش **مقایسهٔ واقعی تونل‌ها**، تونل کلاینت با آمار فعال را انتخاب کنید و **شروع مقایسه** را بزنید. پنل ابتدا هر مسیر را جداگانه و سپس مسیرهای فعال را با هم در حالت Stripe آزمایش می‌کند. این تست حتی در حالت Balance روی یک جریان تجمیعی انجام می‌شود و تنظیم سرویس را تغییر نمی‌دهد. گزارش پینگ، دانلود و آپلود را مقایسه کنید. اگر مسیرها ظرفیت مشترک داشته باشند، افزودن IP لزوماً سرعت را بیشتر نمی‌کند.
+
 ### ساخت از سورس
 
 به Go نسخهٔ ۱.۲۶ به بالا و Node.js نسخهٔ ۲۰ به بالا نیاز است:
 
 ```bash
-git clone https://github.com/1Rootzen/midos-tunnel.git
+git clone https://github.com/jenaze/midos-tunnel.git
 cd midos-tunnel/core/web && npm ci && npm run build
 cd .. && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o midos-tunnel .
 ```
