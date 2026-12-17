@@ -4,7 +4,11 @@
 
 # Midos Tunnel
 
-[**راهنمای اتصال دو سرور و تمام منوها**](docs/guide-fa.md) · [**Full user guide**](docs/guide-en.md)
+[**📚 راهنمای فارسی و اتصال دو سرور**](https://jenaze.github.io/midos-tunnel/#start) · [**English documentation**](https://jenaze.github.io/midos-tunnel/?lang=en#start)
+
+[محاسبهٔ پورت‌ها](https://jenaze.github.io/midos-tunnel/#planner) · [طراحی شبکه](https://jenaze.github.io/midos-tunnel/#designer) · [باندینگ](https://jenaze.github.io/midos-tunnel/#bond) · [تست پروتکل‌ها](https://jenaze.github.io/midos-tunnel/#benchmark)
+
+[متن کامل فارسی](docs/guide-fa.md) · [English manual](docs/guide-en.md)
 
 **Fast, stealthy Iran ⇄ abroad tunnels with a complete web panel**<br>
 Direct, reverse and kernel tunnels · fleet management from one "mother" server · 3D network designer
