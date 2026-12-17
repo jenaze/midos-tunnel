@@ -10,7 +10,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [feat/link-benchmark-release, feat/protocol-lab, fix/reliability-review, feat/multi-ip-bonding]
+    branches: [feat/link-benchmark-release, feat/protocol-lab, fix/reliability-review, feat/multi-ip-bonding, ci/node24-actions]
     tags: ['v*']
 permissions:
   contents: read
@@ -79,6 +79,16 @@ jobs:
           name: midos-linux
           path: dist/*
           if-no-files-found: error
+  check-download:
+    needs: package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: midos-linux
+          path: dist
+      - run: sha256sum -c SHA256SUMS
+        working-directory: dist
   draft:
     needs: [package, verify]
     if: inputs.draft || github.ref_type == 'tag'
