@@ -66,7 +66,7 @@ async function runLab(single = '') {
   }
 }
 function exportLab() {
-  const lines=[['source_to_destination','date','MiB_each_direction','protocol','port','rtt_ms','download_mbps','upload_mbps','score','error']];
+  const lines=[[...['مبدأ و مقصد','زمان','حجم هر جهت (MiB)','پروتکل','پورت','پینگ ms','دانلود Mbps','آپلود Mbps','امتیاز','خطای آزمون'].map(k=>t(k))]];
   for (const r of [...report.value.ranked,...report.value.failed]) lines.push([report.value.label,stamp(r.when),report.value.volume,r.name,r.port||'',r.rtt,r.download,r.upload,r.score,t(r.error)]);
   const csv = lines.map(row => row.map(csvCell).join(',')).join('\r\n');
   const a=document.createElement('a');
@@ -87,6 +87,7 @@ const size = ref(2);
 const active = ref('');
 const rows = ref([]);
 const stopped = ref(false);
+const displayLabel = label => label.replace('تونل معکوس',t('تونل معکوس'));
 const ranking = computed(() => makeReport(rows.value).ranked);
 const plan = computed(() => choices.value.filter(x => selected.value.includes(x.key)).flatMap(item =>
   !item.paths?.length ? [item] : [
@@ -96,7 +97,7 @@ const plan = computed(() => choices.value.filter(x => selected.value.includes(x.
 const gains = computed(() => rows.value.filter(r=>r.lane===-1 && !r.error).map(r=>{
   const singles=rows.value.filter(s=>s.group===r.group && s.lane>0 && !s.error);
   const ratio=k=>(r[k]/Math.max(...singles.map(s=>s[k]))).toFixed(2);
-  return r.label+' · '+(r.paths===r.expected && singles.length===r.expected ?
+  return displayLabel(r.label)+' · '+(r.paths===r.expected && singles.length===r.expected ?
     t('نسبت به بهترین مسیر هر جهت · دانلود {d}× · آپلود {u}×',{d:ratio('download'),u:ratio('upload')}) :
     t('مسیرهای فعال یا نتایج ناقص است. نسبت محاسبه نشد.'));
 }));
@@ -172,7 +173,7 @@ onMounted(async () => {
   try {
     const ts = await api('GET', '/api/tunnels');
     choices.value = ts.filter(x => x.config?.mode === 'client' && x.config.stats_listen)
-      .map(x => ({key:'local:'+x.id,id:x.id,paths:x.config.bond_mode ? x.config.bond_paths : null,label:x.id + ' · ' + (x.config.endpoints?.[0]?.server || x.config.server || 'Reverse')}));
+      .map(x => ({key:'local:'+x.id,id:x.id,paths:x.config.bond_mode ? x.config.bond_paths : null,label:x.id + ' · ' + (x.config.endpoints?.[0]?.server || x.config.server || 'تونل معکوس')}));
     tunnels.value = ts.filter((t) => { const c = t.config || {}; return (c.endpoints && c.endpoints.length) || c.server; }).map((t) => t.id);
   } catch (_) { /* the picker is optional */ }
   try {
@@ -282,7 +283,7 @@ onMounted(async () => {
       <p>{{ $t('تونل‌های یک جفت سرور را انتخاب کنید. هر دو سمت باید به‌روز باشند. آپلود از کلاینت به سرور است. آزمون‌ها به‌ترتیب اجرا می‌شوند و ممکن است موقتاً روی ترافیک اثر بگذارند.') }}</p>
       <p v-if="!choices.length">{{ $t('تونل کلاینت با آمار فعال یا لینک نرم‌افزاری مدیریت‌شده پیدا نشد.') }}</p>
       <label v-for="c in choices" :key="c.key">
-        <input type="checkbox" v-model="selected" :disabled="!!active" :value="c.key"> <bdi>{{ c.label }}</bdi>
+        <input type="checkbox" v-model="selected" :disabled="!!active" :value="c.key"> <bdi>{{ displayLabel(c.label) }}</bdi>
       </label>
       <div class="row-wrap">
         <select v-model="size" :disabled="!!active" :aria-label="$t('حجم هر جهت')">
@@ -291,14 +292,14 @@ onMounted(async () => {
         <button class="btn primary" :disabled="labBusy || !!active || !selected.length" @click="compareLinks">{{ $t('شروع مقایسه · {a} MiB', { a:2*[8,64,256][size-1]*plan.length }) }}</button>
         <button v-if="active" class="btn" @click="stopped=true">{{ $t('توقف بعد از این تست') }}</button>
       </div>
-      <p aria-live="polite" v-if="active">{{ $t('در حال سنجش {a} …', { a:active }) }}</p>
-      <p v-for="r in rows.filter(x=>x.error)" :key="r.label">{{r.label}} — {{$t(r.error)}}</p>
+      <p aria-live="polite" v-if="active">{{ $t('در حال سنجش {a} …', { a:displayLabel(active) }) }}</p>
+      <p v-for="r in rows.filter(x=>x.error)" :key="r.label">{{displayLabel(r.label)}} — {{$t(r.error)}}</p>
       <template v-if="ranking.length">
-        <strong v-if="!active && ranking.length>1">{{ $t('بهترین نتیجهٔ موفق · {a}', { a:ranking[0].label }) }}</strong>
+        <strong v-if="!active && ranking.length>1">{{ $t('بهترین نتیجهٔ موفق · {a}', { a:displayLabel(ranking[0].label) }) }}</strong>
         <p>{{ $t('امتیاز نسبی از ۱۰۰ بر اساس میانهٔ ۹ پینگ (۴۰٪)، دانلود (۳۰٪) و آپلود (۳۰٪) روی یک جریان') }}</p>
         <div class="link-scroll"><table>
           <thead><tr><th>{{ $t('تونل') }}</th><th>{{ $t('پینگ ms') }}</th><th>{{ $t('دانلود Mbps') }}</th><th>{{ $t('آپلود Mbps') }}</th><th>{{ $t('امتیاز') }}</th></tr></thead>
-          <tbody><tr v-for="r in ranking" :key="r.label"><td>{{r.label}}</td><td>{{r.rtt.toFixed(2)}}</td><td>{{r.download.toFixed(1)}}</td><td>{{r.upload.toFixed(1)}}</td><td>{{r.score.toFixed(1)}}</td></tr></tbody>
+          <tbody><tr v-for="r in ranking" :key="r.label"><td>{{displayLabel(r.label)}}</td><td>{{r.rtt.toFixed(2)}}</td><td>{{r.download.toFixed(1)}}</td><td>{{r.upload.toFixed(1)}}</td><td>{{r.score.toFixed(1)}}</td></tr></tbody>
         </table></div>
       </template>
     </section>

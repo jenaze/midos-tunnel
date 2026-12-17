@@ -116,5 +116,14 @@ export default {
   "آزمون پروتکل‌ها": "Test protocols",
   "مسیرهای مجزا روی نقشه": "Separate paths on map",
   "مسیرهای تأییدشده در دو سمت": "Paths confirmed at both ends",
-  "آدرس مبدأ ← مقصد": "Source → destination"
+  "آدرس مبدأ ← مقصد": "Source → destination",
+  "برای مقایسه، پورت اتصال هر دو تونل را صریح وارد کنید": "Specify a carrier port for both tunnels to compare them",
+  "برای هر تونل پورت اتصال و نام جدا انتخاب کنید": "Choose a distinct name and carrier port for each tunnel",
+  "تونل معکوس": "Reverse tunnel",
+  "زمان": "Time",
+  "حجم هر جهت (MiB)": "Data per direction (MiB)",
+  "خطای آزمون": "Test error",
+  "مبدأ و مقصد": "Source and destination"
 };
+
+export const patterns = [[/^پورت ورودی (\d+) تکراری است$/, 'Inbound port $1 is already in use']];
