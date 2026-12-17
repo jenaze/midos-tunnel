@@ -1,4 +1,5 @@
 <script setup>
+import BondFields from '../components/BondFields.vue';
 import { ref, reactive, computed, shallowRef, toRaw, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { api } from '../lib/api.js';
 import { store } from '../lib/store.js';
@@ -72,7 +73,7 @@ const liveById = () => {
   for (const n of topo.nodes) if (!m[n.id]) m[n.id] = { ...n, role: role(n) };
   return m;
 };
-const CABLE_KEYS = ['kind', 'transport', 'port', 'ports', 'udp_ports', 'reverse', 'preset', 'carriers', 'mux_version', 'mode', 'tunnel',
+const CABLE_KEYS = ['kind', 'transport', 'port', 'ports', 'udp_ports', 'reverse', 'preset', 'carriers', 'bond_mode', 'bond_paths', 'mux_version', 'mode', 'tunnel',
   'server_name', 'tls_fragment', 'rotate_sec', 'decoy', 'camouflage', 'pad'];
 const linkState = (l) => cableState(l, liveById());
 const linkRtt = (l) => cableRtt(l, liveById());
@@ -568,10 +569,11 @@ onBeforeUnmount(() => {
           <FormField :label="$t('پورت‌های UDP (اختیاری)')"><input v-model="selLink.udp_ports" type="text" dir="ltr" placeholder="51820" :disabled="!!selLink.tunnel" @input="save" /></FormField>
           <div class="tp-row2">
             <FormField :label="$t('پریست سرعت')"><select v-model="selLink.preset" :disabled="!!selLink.tunnel" @change="save"><option v-for="[v, t] in PRESETS" :key="v" :value="v">{{ $t(t) }}</option></select></FormField>
-            <FormField :label="$t('تعداد حامل')"><input v-model.number="selLink.carriers" type="number" min="1" max="16" :disabled="!!selLink.tunnel" @input="save" /></FormField>
+            <FormField :label="$t('تعداد حامل')"><input v-model.number="selLink.carriers" type="number" min="1" max="16" :disabled="!!selLink.tunnel || !!selLink.bond_mode" @input="save" /></FormField>
           </div>
-          <FormField :label="$t('مالتی‌پلکسر')" :hint="$t(MUX_HELP)">
-            <select :value="selLink.mux_version || 1" :disabled="!!selLink.tunnel" @change="selLink.mux_version = Number($event.target.value); save()"><option v-for="[v, n] in MUX_VERSIONS" :key="v" :value="v">{{ $t(n) }}</option></select>
+          <BondFields :l="selLink" :disabled="!!selLink.tunnel" @change="save" />
+      <FormField :label="$t('مالتی‌پلکسر')" :hint="$t(MUX_HELP)">
+            <select :value="selLink.mux_version || 1" :disabled="!!selLink.tunnel || !!selLink.bond_mode" @change="selLink.mux_version = Number($event.target.value); save()"><option v-for="[v, n] in MUX_VERSIONS" :key="v" :value="v">{{ $t(n) }}</option></select>
           </FormField>
           <p v-if="selLink.transport === 'icmp'" class="hint warn">{{ $t(DETECTABLE_HELP) }}</p>
           <StealthFields :l="selLink" :disabled="!!selLink.tunnel" @change="changed" />

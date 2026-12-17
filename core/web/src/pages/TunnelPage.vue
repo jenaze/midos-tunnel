@@ -153,7 +153,7 @@ async function showPeer() {
             <tbody>
               <tr v-for="(x, i) in sm.s.carriers" :key="i">
                 <td><span class="pill accent">{{ trName(x.transport) }}</span></td>
-                <td class="ltr">{{ x.peer }}</td>
+                <td class="ltr"><b v-if="x.path">#{{x.path}} · </b>{{ x.peer }}</td>
                 <td class="num">{{ x.measured ? ms(x.rtt_ms) : '—' }}</td>
                 <td class="num">{{ x.measured ? ms(x.rtt_var_ms) : '—' }}</td>
                 <td class="num">{{ x.measured ? fa(x.retrans) : '—' }}</td>

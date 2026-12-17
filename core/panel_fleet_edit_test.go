@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reflect"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -407,7 +408,7 @@ func TestTopologyPutKeepsAppliedCables(t *testing.T) {
 	if w := p.do("PUT", "/api/topology", stale, true); w.Code != http.StatusOK {
 		t.Fatalf("put: %d %s", w.Code, w.Body)
 	}
-	if got, _ := linkByID(p.s.loadTopology(), "lap"); got != applied {
+	if got, _ := linkByID(p.s.loadTopology(), "lap"); !reflect.DeepEqual(got, applied) {
 		t.Fatalf("stale page changed an applied cable: %+v", got)
 	}
 	empty := map[string]any{"self_role": "none", "nodes": nodes, "links": []any{}}

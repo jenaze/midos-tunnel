@@ -71,6 +71,7 @@ func (s *tunnelStats) setError(err error) {
 }
 
 type carrierDoc struct {
+	Path int `json:"path,omitempty"`
 	Transport string `json:"transport"`
 	Peer      string `json:"peer"`
 	UpSince   int64  `json:"up_since"`
@@ -132,7 +133,7 @@ func (s *tunnelStats) snapshot(cfg *Config) statsDoc {
 	// probing reads socket state, so it runs outside the lock
 	for _, c := range cs {
 		li := c.link()
-		d.Carriers = append(d.Carriers, carrierDoc{Transport: c.ep.Transport, Peer: c.ep.Server,
+		d.Carriers = append(d.Carriers, carrierDoc{Path:c.path, Transport: c.ep.Transport, Peer: c.ep.Server,
 			UpSince: c.since.Unix(), linkInfo: li, Measured: li.known})
 	}
 	sort.Slice(d.Carriers, func(i, j int) bool { return d.Carriers[i].UpSince < d.Carriers[j].UpSince })

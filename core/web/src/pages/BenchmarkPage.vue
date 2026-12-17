@@ -85,16 +85,29 @@ const active = ref('');
 const rows = ref([]);
 const stopped = ref(false);
 const ranking = computed(() => makeReport(rows.value).ranked);
+const plan = computed(() => choices.value.filter(x => selected.value.includes(x.key)).flatMap(item =>
+  !item.paths?.length ? [item] : [
+    ...item.paths.map((p,i)=>({...item,lane:i+1,label:item.label+' · #'+(i+1)+' · '+p.iran+' ↔ '+p.abroad})),
+    {...item,lane:-1,label:item.label+' · Stripe'}
+  ]));
+const gains = computed(() => rows.value.filter(r=>r.lane===-1 && !r.error).map(r=>{
+  const singles=rows.value.filter(s=>s.group===r.group && s.lane>0 && !s.error);
+  const ratio=k=>(r[k]/Math.max(...singles.map(s=>s[k]))).toFixed(2);
+  return r.label+' · '+(r.paths===r.expected && singles.length===r.expected ?
+    'نسبت به بهترین مسیر هر جهت · دانلود '+ratio('download')+'× · آپلود '+ratio('upload')+'×' :
+    'مسیرهای فعال یا نتایج ناقص است. نسبت محاسبه نشد.');
+}));
 async function compareLinks() {
   rows.value = [];
   stopped.value = false;
   try {
-    for (const item of choices.value.filter(x => selected.value.includes(x.key))) {
+    for (const item of plan.value) {
       if (stopped.value || requests.signal.aborted) break;
       active.value = item.label;
       try {
-        const data = await api('POST','/api/link-test',{id:item.id || '',link:item.link || '',size:size.value},options);
-        rows.value.push({label:item.label,...data});
+        const data = await api('POST','/api/link-test',{id:item.id || '',link:item.link || '',lane:item.lane || 0,size:size.value},options);
+        if (item.lane && (!data.paths || (item.lane===-1 && data.paths<2))) throw Error('پشتیبانی باندینگ را در هر دو سمت بررسی کنید');
+      rows.value.push({group:item.key,lane:item.lane,expected:item.paths?.length,label:item.label+(item.lane===-1?' ('+data.paths+')':''),...data});
       } catch (e) {
         rows.value.push({label:item.label,error:e.message || String(e)});
       }
@@ -156,7 +169,7 @@ onMounted(async () => {
   try {
     const ts = await api('GET', '/api/tunnels');
     choices.value = ts.filter(x => x.config?.mode === 'client' && x.config.stats_listen)
-      .map(x => ({key:'local:'+x.id,id:x.id,label:x.id + ' · ' + (x.config.endpoints?.[0]?.server || x.config.server || 'Reverse')}));
+      .map(x => ({key:'local:'+x.id,id:x.id,paths:x.config.bond_mode ? x.config.bond_paths : null,label:x.id + ' · ' + (x.config.endpoints?.[0]?.server || x.config.server || 'Reverse')}));
     tunnels.value = ts.filter((t) => { const c = t.config || {}; return (c.endpoints && c.endpoints.length) || c.server; }).map((t) => t.id);
   } catch (_) { /* the picker is optional */ }
   try {
@@ -170,7 +183,7 @@ onMounted(async () => {
       if (!a || !b || !l.tunnel || l.kind !== 'direct') continue;
       const src = a.role === 'iran' || a.kind === 'iran' ? a : b;
       if (src.kind !== 'iran') continue;
-      choices.value.push({key:'remote:'+l.id,link:l.id,label:nodeName(a)+' ↔ '+nodeName(b)+' · '+l.tunnel+' · '+l.transport});
+      choices.value.push({key:'remote:'+l.id,link:l.id,paths:l.bond_mode ? l.bond_paths : null,label:nodeName(a)+' ↔ '+nodeName(b)+' · '+l.tunnel+' · '+l.transport});
     }
     sources.value = f.nodes.filter((n) => n.kind !== 'self' && n.state === 'ready').map((n) => ({ id: n.id, name: nodeName(n) }));
     cables.value = (f.links || []).filter((l) => l.tunnel && byId[l.a] && byId[l.b] && byId[l.a].kind !== 'self' && byId[l.b].kind !== 'self')
@@ -251,6 +264,8 @@ onMounted(async () => {
     </section>
     <section class="card link-compare" dir="rtl">
       <h2>مقایسهٔ واقعی تونل‌ها</h2>
+      <p v-if="choices.some(x=>x.paths?.length)">در تونل چند IP، ابتدا هر مسیر جدا و سپس همهٔ مسیرهای فعال با هم روی یک جریان Stripe آزمایش می‌شوند. این آزمون حالت سرویس را تغییر نمی‌دهد. نتیجهٔ چند اتصال مستقل می‌تواند متفاوت باشد.</p>
+      <p v-for="g in gains" v-show="!active" :key="g">{{g}}</p>
       <p>تونل‌های یک جفت سرور را انتخاب کنید. هر دو سمت باید به‌روز باشند. آپلود از کلاینت به سرور است. آزمون‌ها به‌ترتیب اجرا می‌شوند و ممکن است موقتاً روی ترافیک اثر بگذارند.</p>
       <p v-if="!choices.length">تونل کلاینت با آمار فعال یا لینک نرم‌افزاری مدیریت‌شده پیدا نشد.</p>
       <label v-for="c in choices" :key="c.key">
@@ -260,7 +275,7 @@ onMounted(async () => {
         <select v-model="size" :disabled="!!active" aria-label="حجم هر جهت">
           <option v-for="(n,i) in [8,64,256]" :key="n" :value="i+1">{{n}} MiB در هر جهت</option>
         </select>
-        <button class="btn primary" :disabled="labBusy || !!active || !selected.length" @click="compareLinks">شروع مقایسه · {{ 2*[8,64,256][size-1]*selected.length }} MiB</button>
+        <button class="btn primary" :disabled="labBusy || !!active || !selected.length" @click="compareLinks">شروع مقایسه · {{ 2*[8,64,256][size-1]*plan.length }} MiB</button>
         <button v-if="active" class="btn" @click="stopped=true">توقف بعد از این تست</button>
       </div>
       <p aria-live="polite" v-if="active">در حال سنجش {{active}} …</p>

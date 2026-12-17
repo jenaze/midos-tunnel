@@ -1,4 +1,5 @@
 <script setup>
+import BondFields from './BondFields.vue';
 import { ref, reactive, computed, onMounted } from 'vue';
 import { api } from '../lib/api.js';
 import { fail, toast } from '../lib/toast.js';
@@ -59,7 +60,7 @@ function load(c) {
     mode: c.mode || 'client', direction: c.reverse ? 'reverse' : 'normal', psk: c.psk || randomKey(),
     ports: (c.ports || []).join(', '), udp: (c.udp_ports || []).join(', '), preset: c.preset || 'balance',
     targets: c.targets || '127.0.0.1', sni: c.server_name || 'www.cloudflare.com', fp: c.fingerprint || 'chrome',
-    carriers: c.carriers || 2, wsPath: c.ws_path || '', hostHdr: c.host || '', httpListen: c.http_listen || '',
+    bond_mode: c.bond_mode || "", bond_paths: c.bond_paths || [], carriers: c.carriers || 2, wsPath: c.ws_path || '', hostHdr: c.host || '', httpListen: c.http_listen || '',
     dataSh: c.kcp_data_shards ?? 10, parSh: c.kcp_parity_shards ?? 3, proxy: !!c.proxy_protocol, decoy: c.decoy || '',
     grpcSvc: c.grpc_service || '', sshUser: c.ssh_user || '', sshPass: c.ssh_password || '', sshKey: c.ssh_key || '',
     sshPort: c.ssh_port || 22, sshRemote: c.ssh_remote || '', tlsFrag: !!c.tls_fragment, shape: !!c.shape, rotate: c.rotate_sec || 0,
@@ -86,6 +87,7 @@ function maxStealth() {
 
 function build() {
   const c = Object.assign({}, base, {
+    bond_mode: f.bond_mode || undefined, bond_paths: f.bond_mode ? f.bond_paths : undefined,
     mode: f.mode, reverse: f.direction === 'reverse', psk: f.psk.trim(), preset: f.preset,
     ports: split(f.ports), udp_ports: split(f.udp),
     server_name: f.sni.trim(), fingerprint: f.fp, carriers: Number(f.carriers) || 2,
@@ -234,14 +236,15 @@ onMounted(async () => {
     </div>
 
     <div class="card">
+      <BondFields :l="f"  />
       <details class="adv"><summary>{{ $t('تنظیمات پیشرفته') }}</summary>
         <div class="row">
           <FormField :label="$t('نام در دست‌دهی TLS (SNI)')"><input v-model="f.sni" type="text" dir="ltr" /></FormField>
           <FormField :label="$t('اثرانگشت مرورگر')"><select v-model="f.fp"><option v-for="x in ['chrome', 'firefox', 'safari', 'edge', 'random']" :key="x" :value="x">{{ x }}</option></select></FormField>
-          <FormField :label="$t('تعداد حامل‌های موازی')"><input v-model.number="f.carriers" type="number" min="1" max="16" /></FormField>
+          <FormField :label="$t('تعداد حامل‌های موازی')"><input v-model.number="f.carriers" :disabled="!!f.bond_mode" type="number" min="1" max="16" /></FormField>
         </div>
         <FormField :label="$t('مالتی‌پلکسر')" :hint="$t('در نسخهٔ ۲ کاربر کند بقیهٔ کاربران همان حامل را کند نمی‌کند. دستور «راه‌اندازی سمت مقابل» همین نسخه را به آن سمت می‌دهد؛ اگر سمت مقابل را دستی ساخته‌اید، آن را هم عوض کنید.')">
-          <select v-model.number="f.mux"><option v-for="[v, n] in MUX_VERSIONS" :key="v" :value="v">{{ $t(n) }}</option></select>
+          <select v-model.number="f.mux" :disabled="!!f.bond_mode"><option v-for="[v, n] in MUX_VERSIONS" :key="v" :value="v">{{ $t(n) }}</option></select>
         </FormField>
         <div class="row">
           <FormField :label="$t('مسیر WebSocket')" :hint="$t('برای ترنسپورت WebSocket و عبور از CDN')"><input v-model="f.wsPath" type="text" dir="ltr" placeholder="/secret-path" /></FormField>
