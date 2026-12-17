@@ -1,4 +1,5 @@
 <script setup>
+import { bondError, ipv4, pathRows } from '../lib/bond.js';
 import BondFields from '../components/BondFields.vue';
 import { ref, reactive, computed, shallowRef, toRaw, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { api } from '../lib/api.js';
@@ -127,6 +128,25 @@ function addNode(kind, x, y) {
   changed();
 }
 
+const expandPaths = ref(true);
+const focused = ref(0);
+const address = n => n?.kind === 'self' ? selfIP.value : n?.ip;
+function defaultsFor(l) {
+  const a = nodeById(l.a), b = nodeById(l.b);
+  const [ir,ab] = a && role(a) === 'iran' ? [a,b] : [b,a];
+  const clean = n => ipv4(address(n)) ? address(n) : '';
+  return {iran:clean(ir), abroad:clean(ab)};
+}
+const pathsFor = l => pathRows(l, fleet.value);
+const statusKey = {up:'هر دو سمت', partial:'یک سمت', down:'بدون اتصال', unknown:'نامشخص', draft:'پیش‌نویس'};
+const inspectPaths = computed(() => pathsFor(selLink.value));
+function benchmarkQuery(l) {
+  const nodes = [nodeById(l.a),nodeById(l.b)].filter(Boolean);
+  const iran = nodes.find(n => role(n)==='iran');
+  const abroad = nodes.find(n => role(n)==='kharej');
+  return {source:iran?.id,destination:abroad?.id,
+    compare:l.tunnel && l.kind==='direct' ? (iran?.kind==='self' ? 'local:'+l.tunnel : 'remote:'+l.id) : undefined};
+}
 function addLink(aId, bId) {
   const a = nodeById(aId), b = nodeById(bId);
   if (!a || !b || a.id === b.id) return;
@@ -145,13 +165,16 @@ function addLink(aId, bId) {
   const l = cableKind.value !== 'kernel'
     ? { id: uid('l'), a: ia, b: kb, kind: 'direct', transport: 'tls', port: 443, ports: '443', udp_ports: '', reverse: cableKind.value === 'reverse', preset: 'balance', carriers: 2 }
     : { id: uid('l'), a: ia, b: kb, kind: 'kernel', mode: 'esp', ports: '443', udp_ports: '' };
+  if (cableKind.value === 'bond') {
+    Object.assign(l, {bond_mode:'balance', mux_version:2, bond_paths:[defaultsFor(l), {iran:'',abroad:''}]});
+  }
   if (peers.length) {
     const used = new Set(peers.map(x => Number(x.port)));
     let port = 44000;
     while (used.has(port) && port < 65535) port++;
     l.port = port;
     l.ports = '';
-    toast('برای مقایسه، پورت ورودی مجزا برای تونل جدید وارد کنید');
+    toast(t('برای مقایسه، پورت ورودی مجزا برای تونل جدید وارد کنید'));
   }
   topo.links.push(l);
   select({ type: 'link', id: l.id });
@@ -270,7 +293,7 @@ function setLinkKind(v) {
 function setTransport() {
   const l = selLink.value;
   if (l.transport !== 'icmp' && DEF_PORT[l.transport]) l.port = DEF_PORT[l.transport];
-  if (l.transport === 'icmp') l.carriers = 1;
+  if (l.transport === 'icmp') { l.carriers = 1; l.bond_mode = ''; l.bond_paths = []; }
   changed();
 }
 
@@ -297,7 +320,7 @@ function checkReady(l) {
   if (role(a) === role(b) || role(a) === 'none' || role(b) === 'none') return t('دو سر کابل {ends} باید یکی ایران و دیگری خارج باشد', { ends: cableEnds(l) });
   for (const n of [a, b]) if (!isReady(n)) return t('سرور «{name}» هنوز اضافه و نصب نشده است', { name: nodeName(n) });
   if (!split(l.ports).length && !split(l.udp_ports).length) return t('برای کابل {ends} حداقل یک پورت وارد کنید', { ends: cableEnds(l) });
-  return portClash(l);
+  return t(bondError(l)) || portClash(l);
 }
 
 // Two cables of one Iran server forwarding the same port there: only one of
@@ -398,7 +421,8 @@ function onKey(e) {
   if ((e.key === 'Delete' || e.key === 'Backspace') && selected.value) { e.preventDefault(); removeSelected(); }
 }
 
-watch([selected, tool, cableKind], redraw);
+watch(selected, s => { focused.value = s?.path || 0; });
+watch([selected, tool, cableKind, expandPaths, focused], redraw);
 watch(() => i18n.lang, redraw);
 
 onMounted(async () => {
@@ -411,6 +435,7 @@ onMounted(async () => {
   await nextTick();
   engine = createEngine(canvas.value, {
     topo: raw, selected: () => selected.value, tool: () => tool.value, cableKind: () => cableKind.value, selfIP: () => selfIP.value,
+    pathsFor, expanded: () => expandPaths.value, focused: () => focused.value, statusKey,
     linkState, linkLabel: (l) => cableLabel(l, linkRtt(l)), benchSummary: deviceNote,
     select, addLink, moved: save,
   });
@@ -436,13 +461,14 @@ onBeforeUnmount(() => {
       <button class="btn small icon-only" :title="$t('کوچک‌نمایی')" @click="engine.zoomAt(1 / 1.2)"><AppIcon name="zoomout" /></button>
       <button class="btn small" :title="$t('نمایش همه')" @click="engine.fit()"><AppIcon name="fit" /> {{ $t('نمایش همه') }}</button>
       <button class="btn small" :title="$t('چیدمان خودکار دور این سرور')" @click="autoLayout"><AppIcon name="node" /> {{ $t('چیدمان خودکار') }}</button>
+      <button class="btn small" :class="{on: expandPaths}" :aria-pressed="expandPaths" @click="expandPaths=!expandPaths">{{ $t('مسیرهای مجزا روی نقشه') }}</button>
       <span class="tp-spacer"></span>
       <button class="btn primary" @click="applyAll"><AppIcon name="play" /> {{ $t('اعمال همهٔ کابل‌ها') }}</button>
     </div>
 
     <div class="tp-wrap">
       <aside class="tp-palette card">
-        <div class="tag">DEVICES</div>
+        <div class="tag">{{ $t('دستگاه‌ها') }}</div>
         <div v-for="k in ['iran', 'kharej']" :key="k" class="tp-pal-item" draggable="true" :title="$t('بکشید و رها کنید')" @dragstart="onDragStart($event, k)" @click="addAtCenter(k)">
           <svg viewBox="0 0 40 40" class="tp-pal-icon">
             <polygon points="20,6 34,13 20,20 6,13" fill="#2b333b" :stroke="KIND[k].color" stroke-width="1" />
@@ -451,16 +477,17 @@ onBeforeUnmount(() => {
             <circle v-for="y in [18, 22, 26]" :key="y" cx="9" :cy="y" r="1.3" :fill="KIND[k].color" class="tp-led" />
             <line x1="20" y1="20" x2="20" y2="34" :stroke="KIND[k].color" stroke-width="1.2" />
           </svg>
-          <div><b>{{ $t(KIND[k].name) }}</b><small>{{ k === 'iran' ? 'IRAN NODE' : 'KHAREJ NODE' }}</small></div>
+          <div><b>{{ $t(KIND[k].name) }}</b><small>{{ $t(k === 'iran' ? 'گره ایران' : 'گره خارج') }}</small></div>
         </div>
-        <div class="tag">CABLES</div>
-        <div v-for="k in ['direct', 'reverse', 'kernel']" :key="k" class="tp-pal-item cable" :class="{ on: tool === 'cable' && cableKind === k }"
+        <div class="tag">{{ $t('کابل‌ها') }}</div>
+        <div v-for="k in ['direct', 'reverse', 'bond', 'kernel']" :key="k" class="tp-pal-item cable" :class="{ on: tool === 'cable' && cableKind === k }"
           :title="$t('روی سرور اول و بعد سرور دوم کلیک کنید')" @click="setTool(tool === 'cable' && cableKind === k ? 'select' : 'cable', k)">
           <svg viewBox="0 0 40 40" class="tp-pal-icon">
+            <path v-if="k==='bond'" d="M6 30 C14 17,26 17,34 30" fill="none" :stroke="CABLE[k].color" stroke-width="2" />
             <path pathLength="1" d="M6 30 C 14 4, 26 4, 34 30" fill="none" :stroke="CABLE[k].color" stroke-width="3" stroke-linecap="round" class="tp-pal-cable" />
             <circle cx="6" cy="30" r="3" :fill="CABLE[k].color" /><circle cx="34" cy="30" r="3" :fill="CABLE[k].color" />
           </svg>
-          <div><b>{{ $t(CABLE[k].name) }}</b><small>{{ { direct: 'IRAN → KHAREJ', reverse: 'KHAREJ → IRAN', kernel: 'ESP / MOI' }[k] }}</small></div>
+          <div><b>{{ $t(CABLE[k].name) }}</b><small>{{ $t({ direct: 'ایران به خارج', reverse: 'خارج به ایران', bond:'Balance / Stripe', kernel: 'ESP / MOI' }[k]) }}</small></div>
         </div>
         <div class="tp-legend">
           <div><i class="lg up"></i>{{ $t('متصل') }}</div><div><i class="lg warn"></i>{{ $t('بدون حامل') }}</div>
@@ -548,7 +575,18 @@ onBeforeUnmount(() => {
       <template v-else-if="selLink">
         <div class="card-head"><h3><AppIcon name="link" /> {{ $t('کابل') }}</h3><span class="pill tp-st" :class="'st-' + linkSt">{{ $t(STATE_TEXT[linkSt]) }}</span></div>
         <div class="tp-route"><span>{{ (nodeById(selLink.a) || {}).label || '?' }}</span><AppIcon name="link" /><span>{{ (nodeById(selLink.b) || {}).label || '?' }}</span></div>
-        <FormField :label="$t('نوع کابل')"><SegControl :model-value="cableType(selLink)" :options="[['direct', $t('مستقیم')], ['reverse', $t('معکوس')], ['kernel', $t('کرنلی')]]" @update:model-value="setLinkKind" /></FormField>
+        <section class="tp-paths" v-if="inspectPaths.length">
+            <b>{{ $t('مسیرهای باندینگ') }} · {{ selLink.bond_mode==='stripe'?'Stripe':'Balance' }}</b>
+            <small v-if="selLink.tunnel">{{ $t('مسیرهای تأییدشده در دو سمت') }} {{inspectPaths.filter(p=>p.status==='up').length}} / {{inspectPaths.length}}</small>
+            <button type="button" class="tp-path" v-for="p in inspectPaths" :key="p.id" :class="[p.status,{focused:focused===p.id}]" :aria-pressed="focused===p.id"
+              @click="expandPaths=true; focused=focused===p.id?0:p.id">
+              <bdi dir="ltr">#{{p.id}} {{(selLink.reverse?p.abroad:p.iran)||'…'}} → {{(selLink.reverse?p.iran:p.abroad)||'…'}}</bdi>
+              <small>{{ $t(statusKey[p.status]) }} · <bdi>{{p.rtt ? p.rtt.toFixed(1)+' ms' : '—'}}</bdi></small>
+            </button>
+            <small v-if="selLink.tunnel">{{ $t('پینگ حامل بر حسب میلی‌ثانیه است. وضعیت از آخرین گزارش دو سرور خوانده می‌شود.') }}</small>
+          </section>
+          <router-link class="btn small" :to="{path:'/benchmark',query:benchmarkQuery(selLink)}">{{ $t(selLink.tunnel && selLink.kind==='direct'?'تست مسیرهای کابل':'آزمون پروتکل‌ها') }}</router-link>
+          <FormField :label="$t('نوع کابل')"><SegControl :model-value="cableType(selLink)" :options="[['direct', $t('مستقیم')], ['reverse', $t('معکوس')], ['kernel', $t('کرنلی')]]" @update:model-value="setLinkKind" /></FormField>
         <p v-if="selLink.kind === 'direct'" class="muted tp-dir">{{ selLink.reverse
           ? $t('معکوس: سرور خارج به سرور ایران وصل می‌شود؛ پورت حامل روی ایران باز می‌شود و روی خارج پورت ورودی لازم نیست. برای خارجی که پشت فایروال است یا IP ورودی‌اش بسته است.')
           : $t('مستقیم: سرور ایران به سرور خارج وصل می‌شود؛ پورت حامل روی خارج باز می‌شود.') }}</p>
@@ -571,7 +609,7 @@ onBeforeUnmount(() => {
             <FormField :label="$t('پریست سرعت')"><select v-model="selLink.preset" :disabled="!!selLink.tunnel" @change="save"><option v-for="[v, t] in PRESETS" :key="v" :value="v">{{ $t(t) }}</option></select></FormField>
             <FormField :label="$t('تعداد حامل')"><input v-model.number="selLink.carriers" type="number" min="1" max="16" :disabled="!!selLink.tunnel || !!selLink.bond_mode" @input="save" /></FormField>
           </div>
-          <BondFields :l="selLink" :disabled="!!selLink.tunnel" @change="save" />
+          <BondFields v-if="selLink.transport!=='icmp' && !selLink.tunnel" :l="selLink" :defaults="defaultsFor(selLink)" @change="focused=0; changed()" />
       <FormField :label="$t('مالتی‌پلکسر')" :hint="$t(MUX_HELP)">
             <select :value="selLink.mux_version || 1" :disabled="!!selLink.tunnel || !!selLink.bond_mode" @change="selLink.mux_version = Number($event.target.value); save()"><option v-for="[v, n] in MUX_VERSIONS" :key="v" :value="v">{{ $t(n) }}</option></select>
           </FormField>
@@ -589,7 +627,7 @@ onBeforeUnmount(() => {
         </template>
 
         <div class="actions">
-          <button v-if="!selLink.tunnel" class="btn primary" :disabled="linkNotReady.length > 0" @click="runJobs([selLink])"><AppIcon name="play" /> {{ $t('اعمال این کابل') }}</button>
+          <button v-if="!selLink.tunnel" class="btn primary" :disabled="linkNotReady.length > 0 || !!bondError(selLink)" @click="runJobs([selLink])"><AppIcon name="play" /> {{ $t('اعمال این کابل') }}</button>
           <button v-if="selLink.tunnel" class="btn primary" @click="editCable = selLink.id"><AppIcon name="edit" /> {{ $t('ویرایش این تانل') }}</button>
           <button v-if="selLink.tunnel" class="btn" @click="runJobs([selLink])"><AppIcon name="redo" /> {{ $t('اعمال دوباره') }}</button>
           <button class="btn danger small" @click="removeSelected"><AppIcon name="trash" /> {{ selLink.tunnel ? $t('حذف کابل و تانل') : $t('حذف کابل') }}</button>

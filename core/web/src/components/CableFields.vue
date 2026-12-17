@@ -34,7 +34,7 @@ let lastTransport = props.l.transport;
 function setTransport() {
   const l = props.l;
   if (l.transport !== 'icmp' && DEF_PORT[l.transport]) l.port = DEF_PORT[l.transport];
-  if (l.transport === 'icmp') l.carriers = 1;
+  if (l.transport === 'icmp') { l.carriers = 1; l.bond_mode = ''; l.bond_paths = []; }
   else if (lastTransport === 'icmp' && (Number(l.carriers) || 0) <= 1) l.carriers = 2;
   lastTransport = l.transport;
 }
@@ -68,7 +68,7 @@ function noteTransport() { lastTransport = props.l.transport; }
         <FormField :label="$t('پریست سرعت')"><select v-model="l.preset"><option v-for="[v, n] in PRESETS" :key="v" :value="v">{{ $t(n) }}</option></select></FormField>
         <FormField :label="$t('تعداد حامل')"><input v-model.number="l.carriers" type="number" min="1" max="16" :disabled="!!l.bond_mode || l.transport === 'icmp'" /></FormField>
       </div>
-      <BondFields :l="l" v-if="withPorts" />
+      <BondFields :l="l" v-if="withPorts && l.transport !== 'icmp'" />
       <FormField :label="$t('مالتی‌پلکسر')" :hint="$t(MUX_HELP)">
         <select v-model.number="l.mux_version" :disabled="!!l.bond_mode"><option v-for="[v, n] in MUX_VERSIONS" :key="v" :value="v">{{ $t(n) }}</option></select>
       </FormField>
