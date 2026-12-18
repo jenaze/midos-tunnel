@@ -103,3 +103,9 @@ body .win-panel.glass{border-radius:16px}
 .builder .ep-row select{grid-column:1/-1}
 }
 @media(prefers-reduced-motion:reduce){*,*::after,*::before{animation:none!important;transition:none!important}}
+
+.builder .job-state .mform>:not(.mjobs),.builder .job-state .tform>:not(.kform),.builder .job-state .kform>:not(.kout){display:none}
+.builder .job-state .mjobs,.builder .job-state .kout{margin:0}
+.builder .job-state:has(.mform:not(:has(.mjobs)))::before{content:'';display:block;margin:32px auto;width:32px;height:32px;border:3px solid var(--line);border-top-color:var(--accent-2);border-radius:50%;animation:rot 1s linear infinite}
+.builder .choice-grid button{display:flex;flex-direction:column;align-items:flex-start}
+@media(max-width:720px){.builder .choice-grid button{display:block}}

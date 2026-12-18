@@ -191,6 +191,7 @@ defineExpose({submit, review, busy, finished, check});
           </select>
         </FormField>
         <p v-if="!iranChoices.length" class="hint warn">{{ $t('هیچ سرور ایرانی آماده نیست؛ اول در صفحهٔ سرورها یک سرور ایران اضافه کنید.') }}</p>
+        <button v-if="!iranChoices.length" type="button" class="btn small" @click="adding=true"><AppIcon name="plus"/>{{ $t('ثبت سرور') }}</button>
         <CableFields :fixed-kind="!!direction" :l="f" :with-ports="false" />
         <p class="hint">{{ $t('هر سرور خارج پورت‌های خودش را دارد؛ کاربر با پورتی که وصل می‌شود لوکیشن را انتخاب می‌کند.') }}</p>
         <div v-if="existing.length" class="mexist">
@@ -223,7 +224,8 @@ defineExpose({submit, review, busy, finished, check});
             <FormField v-if="perRowPort" :label="$t('پورت حامل روی ایران')"><input v-model.number="r.port" type="number" dir="ltr" min="1" max="65535" :placeholder="String(carrierPort({}, i))" :disabled="busy || finished" /></FormField>
           </div>
         </div>
-        <p class="hint">{{ $t('اگر سرویس روی همهٔ سرورهای خارج همان پورت‌ها را دارد، 37826:37825 یعنی پورت 37826 ایران به پورت 37825 آن سرور.') }}</p>
+        <p v-if="rows.length===1" class="hint">{{ $t('یک سرور ایران و یک مقصد خارج انتخاب کنید. برای چند لوکیشن، مقصد دیگری اضافه کنید.') }}</p>
+        <p v-else class="hint">{{ $t('اگر سرویس روی همهٔ سرورهای خارج همان پورت‌ها را دارد، 37826:37825 یعنی پورت 37826 ایران به پورت 37825 آن سرور.') }}</p>
         <div class="mpeer-actions">
           <button type="button" class="btn small" :disabled="busy || finished || rows.length < 2" @click="suggestPorts"><AppIcon name="redo" /> {{ $t('پورت جدا برای بقیهٔ لوکیشن‌ها') }}</button>
           <button type="button" class="btn small" :disabled="busy || finished" @click="adding = true"><AppIcon name="plus" /> {{ $t('افزودن سرور خارج تازه') }}</button>

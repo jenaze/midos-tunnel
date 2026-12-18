@@ -65,6 +65,8 @@ function noteTransport() { lastTransport = props.l.transport; }
         </FormField>
         <FormField :label="$t('پورت‌های UDP (اختیاری)')"><input v-model="l.udp_ports" type="text" dir="ltr" placeholder="51820" /></FormField>
       </template>
+      <details class="adv" :open="!fixedKind">
+        <summary>{{ $t('تنظیمات پیشرفتهٔ اتصال') }}</summary>
       <div class="row">
         <FormField :label="$t('پریست سرعت')"><select v-model="l.preset"><option v-for="[v, n] in PRESETS" :key="v" :value="v">{{ $t(n) }}</option></select></FormField>
         <FormField :label="$t('تعداد حامل')"><input v-model.number="l.carriers" type="number" min="1" max="16" :disabled="!!l.bond_mode || l.transport === 'icmp'" /></FormField>
@@ -75,6 +77,7 @@ function noteTransport() { lastTransport = props.l.transport; }
       </FormField>
       <p v-if="l.transport === 'icmp'" class="hint warn">{{ $t(DETECTABLE_HELP) }}</p>
       <StealthFields :l="l" @change="noteTransport" />
+      </details>
     </template>
     <template v-else>
       <p class="hint warn">{{ $t(DETECTABLE_HELP) }}</p>

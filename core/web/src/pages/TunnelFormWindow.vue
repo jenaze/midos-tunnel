@@ -5,6 +5,7 @@ import GlassWindow from '../components/GlassWindow.vue';
 import TunnelForm from '../components/TunnelForm.vue';
 import MultiForm from '../components/MultiForm.vue';
 import AppIcon from '../components/AppIcon.vue';
+import { isFa } from '../lib/i18n.js';
 import { store } from '../lib/store.js';
 
 
@@ -53,7 +54,10 @@ async function advance() {
   }
   running.value = true;
   try {
-    await child.value.submit();
+    const pending = child.value.submit();
+    await nextTick();
+    if (body.value) body.value.querySelector('.mjobs,.kout')?.scrollIntoView({block:'start'});
+    await pending;
   } finally {
     running.value = false;
     if (body.value) {
@@ -89,13 +93,13 @@ async function advance() {
             </button>
           </div>
         </section>
-        <div v-show="step===1" :inert="busy">
+        <div v-show="step===1 || running" :class="{'job-state':running || child?.finished}">
           <KeepAlive>
             <component v-if="step" :is="managed ? MultiForm : TunnelForm" :key="managed ? 'managed' : mode==='kernel'?'kernel':'local'"
               ref="child" :direction="mode" @review="advance" @cancel="emit('close')" @done="done" />
           </KeepAlive>
         </div>
-        <section v-if="step===2" class="review">
+        <section v-if="step===2 && !running" class="review">
           <h3>{{ $t('قبل از ساخت بررسی کنید') }}</h3>
           <p>{{ $t(managed ? 'تنظیمات روی سرورهای انتخاب‌شده اعمال می‌شوند.' : mode==='kernel' ? 'میزبان پنل و همتاهای SSH تغییر می‌کنند.' : 'پس از ساخت، سمت مقابل را از جزئیات تانل راه‌اندازی کنید.') }}</p>
           <dl><template v-for="([label,value],i) in child?.review" :key="i"><dt>{{ label }}</dt><dd dir="auto">{{ value || '—' }}</dd></template></dl>
@@ -108,7 +112,7 @@ async function advance() {
         {{ $t(busy?'در حال ساخت…':child?.finished?'مشاهدهٔ تانل‌ها':step===0?'ادامه':step===1?'بازبینی':'تأیید و ساخت') }}
       </button>
       <button class="btn builder-back" :disabled="busy" @click="step && !child?.finished ? go(step-1) : emit('close')">{{ $t(step && !child?.finished?'بازگشت':'بستن') }}</button>
-      <a href="https://jenaze.github.io/midos-tunnel/#designer" target="_blank" rel="noopener">{{ $t('راهنما') }} ↗</a>
+      <a :href="'https://jenaze.github.io/midos-tunnel/'+(isFa()?'':'?lang=en')+'#'+(managed?'multi':mode==='normal'?'start':mode)" target="_blank" rel="noopener">{{ $t('راهنما') }} ↗</a>
     </template>
   </GlassWindow>
 </template>

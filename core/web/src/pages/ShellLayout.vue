@@ -1,6 +1,7 @@
 <script setup>
 import { ref, nextTick, computed, onMounted, onBeforeUnmount } from 'vue';
 import { useRoute } from 'vue-router';
+import { isFa } from '../lib/i18n.js';
 import { store } from '../lib/store.js';
 import { api } from '../lib/api.js';
 import AppIcon from '../components/AppIcon.vue';
@@ -57,7 +58,7 @@ onBeforeUnmount(() => clearInterval(timer));
           </router-link>
         </section>
       </nav>
-      <a class="docs-link" href="https://jenaze.github.io/midos-tunnel/" target="_blank" rel="noopener">{{ $t('راهنمای تصویری') }} ↗</a>
+      <a class="docs-link" :href="'https://jenaze.github.io/midos-tunnel/'+(isFa()?'':'?lang=en')" target="_blank" rel="noopener">{{ $t('راهنمای تصویری') }} ↗</a>
     </aside>
     <div class="work-area">
       <div class="shell-top">

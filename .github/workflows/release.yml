@@ -97,6 +97,7 @@ jobs:
               assert.equal(await page.locator('.mpeer .fb-port').inputValue(),'24444');
               console.log('PASS alternate server in Multi-location');
               await page.locator('.mpeer input[placeholder="37825, 62623"]').fill('18080:8080');
+              await page.locator('.builder-scroll').evaluate(el=>el.scrollTop=0);
               await shot('managed');
               await back.click();
               await page.locator('.methods button').nth(1).click();
@@ -104,6 +105,7 @@ jobs:
               assert.equal(await page.locator('.mpeer .fb select').first().inputValue(),'backup');
               await next.click();
               await page.locator('.review').waitFor();
+              await shot('review');
               assert.match(await page.locator('.review').innerText(),/18080:8080/);
               await back.click();
               await back.click();
@@ -131,6 +133,25 @@ jobs:
               await page.getByText('تانل کجا ساخته شود؟').waitFor();
               await page.waitForTimeout(400);
               await shot('mobile');
+              await page.setViewportSize({width:1440,height:940});
+              await page.goto('http://127.0.0.1:49192/#/tunnels');
+              await page.locator('#workspace-menu a.on').waitFor();
+              await page.waitForTimeout(600);
+              await shot('navfa');
+              await page.locator('.quick-create').click();
+              await page.locator('.builder').waitFor();
+              await page.waitForTimeout(400);
+              await shot('startfa');
+              await next.click();
+              await page.locator('.mpeer select').first().selectOption('kharej');
+              await page.locator('.mpeer input[placeholder="37825, 62623"]').fill('18080:8080');
+              await page.locator('.mpeer .fb-toggle').check();
+              await page.locator('.mpeer .fb select').first().selectOption('backup');
+              await page.locator('.builder-scroll').evaluate(el=>el.scrollTop=0);
+              await shot('managedfa');
+              await next.click();
+              await page.locator('.review').waitFor();
+              await shot('reviewfa');
               console.log('PASS managed review, preserved drafts, mobile and RTL');
             } finally {await browser.close()}
           })().catch(e=>{ console.error(e);process.exit(1) });

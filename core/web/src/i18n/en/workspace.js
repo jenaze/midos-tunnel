@@ -1,4 +1,8 @@
 export default {
+  "تنظیمات پیشرفتهٔ اتصال":"Advanced connection settings",
+  "سرور ایران را اضافه کنید":"Add an Iran server",
+  "ثبت سرور":"Register a server",
+  "یک سرور ایران و یک مقصد خارج انتخاب کنید. برای چند لوکیشن، مقصد دیگری اضافه کنید.":"Select an Iran server and a destination abroad. Add more destinations for multiple locations.",
   "شبکه": "Network",
   "پایش": "Monitoring",
   "مدیریت": "Administration",
