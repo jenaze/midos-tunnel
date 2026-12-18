@@ -86,6 +86,10 @@ func smuxConfig(cfg *Config) *smux.Config {
 	c := smux.DefaultConfig()
 	c.KeepAliveInterval = 20 * time.Second
 	c.KeepAliveTimeout = 60 * time.Second
+	if cfg.FastKeepAlive {
+		c.KeepAliveInterval = 5 * time.Second
+		c.KeepAliveTimeout = 15 * time.Second
+	}
 	c.MaxReceiveBuffer = t.recvBuf
 	c.MaxStreamBuffer = t.streamBuf
 	if cfg.MuxVersion == 2 {
@@ -151,6 +155,7 @@ func newSession(cfg *Config, c *carrier) (*session, error) {
 		_ = c.Close()
 		return nil, err
 	}
+	c.standby = cfg.standbyPath
 	stats.addCarrier(c)
 	s := &session{Session: ns, c: c}
 	go func() {

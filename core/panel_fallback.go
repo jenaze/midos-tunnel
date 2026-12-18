@@ -71,6 +71,7 @@ func attachStandby(l topoLink, ic *Config, ir, kh string) (*Config, []string, []
 	b,k,_,open,err := fleetDirectConfigs(l,l.backupName(),ir,kh)
 	if err != nil { return nil,nil,nil,err }
 	b.StatsListen = ""
+	ic.FastKeepAlive, b.FastKeepAlive, k.FastKeepAlive = true,true,true
 	if l.Reverse {
 		// peerConfig infers TLS from a shared TLS/WS listener.
 		k.Endpoints[0].Transport = f.Transport

@@ -921,6 +921,7 @@ mv -f "$T" ` + remoteBin + "\n" + unit + restart
 // ---------------------------------------------------------------------------
 
 type nodeTunnel struct {
+	Standby int `json:"standby,omitempty"`
 	Paths map[int]float64 `json:"paths,omitempty"` // 1-based carrier ID to RTT in ms, zero if unmeasured
 	Name     string  `json:"name"`
 	Active   string  `json:"active"`
@@ -1036,6 +1037,7 @@ func parseStats(out string, prev *rawSample, now time.Time) (nodeStats, rawSampl
 					t.Carriers = len(d.Carriers)
 					t.Bytes = bytesFromStats(&d)
 					for _, c := range d.Carriers {
+						if c.Standby { t.Standby++ }
 					if c.Path > 0 && c.Path <= maxPaths {
 						if t.Paths == nil {
 							t.Paths = make(map[int]float64)
@@ -1548,6 +1550,7 @@ func (s *panelServer) applyDirect(ctx context.Context, t topology, l topoLink) (
 		l.Tunnel = name
 		bk,extra,open,err := attachStandby(l,ic,iran.host,backup.host)
 		if err != nil { return nil,err }
+		kc.FastKeepAlive = true
 		order[1].open = append(iOpen,extra...)
 		order = append(order,deployment{backup,bk,open})
 	}

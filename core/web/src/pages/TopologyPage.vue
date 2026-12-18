@@ -11,7 +11,7 @@ import { confirmBox } from '../lib/confirm.js';
 import { split, bytes, fa } from '../lib/format.js';
 import { t, i18n, pct } from '../lib/i18n.js';
 import { TRANSPORTS, PRESETS, MUX_VERSIONS, MUX_HELP, DETECTABLE_HELP } from '../lib/constants.js';
-import { NODE_STATE, roleOf, nodeName, cableState, cableRtt, localPorts } from '../lib/fleet.js';
+import { standbyStatus, NODE_STATE, roleOf, nodeName, cableState, cableRtt, localPorts } from '../lib/fleet.js';
 import { createEngine, KIND, CABLE, KERNEL_MODES, snap, cableType } from '../topology/engine.js';
 import { DEF_PORT, STATE_TEXT, uid, serialize, cableLabel, benchSummary } from '../topology/model.js';
 import PageHead from '../components/PageHead.vue';
@@ -611,6 +611,7 @@ onBeforeUnmount(() => {
             <FormField :label="$t('پریست سرعت')"><select v-model="selLink.preset" :disabled="!!selLink.tunnel" @change="save"><option v-for="[v, t] in PRESETS" :key="v" :value="v">{{ $t(t) }}</option></select></FormField>
             <FormField :label="$t('تعداد حامل')"><input v-model.number="selLink.carriers" type="number" min="1" max="16" :disabled="!!selLink.tunnel || !!selLink.bond_mode" @input="save" /></FormField>
           </div>
+          <b v-if="selLink.fallback">{{ standbyStatus(selLink, liveById()) }}</b>
           <FallbackFields :item="selLink" :disabled="!!selLink.tunnel" :nodes="topo.nodes.filter(n=>n.kind==='kharej' && isReady(n) && ![selLink.a,selLink.b].includes(n.id))" @change="changed" />
           <BondFields v-if="selLink.transport!=='icmp' && !selLink.tunnel" :l="selLink" :defaults="defaultsFor(selLink)" @change="focused=0; changed()" />
       <FormField :label="$t('مالتی‌پلکسر')" :hint="$t(MUX_HELP)">

@@ -1,4 +1,7 @@
 export default {
+  "پشتیبان فعال": "Using standby",
+  "پشتیبان آماده": "Standby ready",
+  "پشتیبان قطع": "Standby disconnected",
   "فالبک خودکار": "Automatic fallback",
   "مقصد پشتیبان": "Standby destination",
   "همان سرور خارج": "Same server abroad",
