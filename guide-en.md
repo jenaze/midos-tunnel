@@ -25,6 +25,8 @@
 
 ## Your first two-server tunnel
 
+> If the panel runs on a third host, “Where is this server?” refers to that host. In Network Design set the mother to manager only and draw the cable between the two enrolled servers. See Automatic fallback in that chapter for standby routing.
+
 You have a web service abroad and want users to reach it through the Iran server. Start in the panel installed on the Iran server. You can use this method without enrolling either machine in Servers.
 
 > Create tunnel sets up this end only. Next, open the tunnel, click Set up the other side and run the generated command on the server abroad.
@@ -326,6 +328,20 @@ For migration choose Change IP, check the new address, SSH port and affected lin
    **Apply to both hosts** · Verify the entry mapping and carrier port before applying. This managed method does not require the manual peer command.
 
 4. For multiple cables resolve entry and carrier conflicts first, then Apply all cables. For an active cable use Edit this tunnel to change it or Reapply to rebuild existing settings.
+
+### Automatic fallback
+
+Requires a fallback-capable build from main. Upgrade the manager and all participating servers to compatible versions before applying. The screenshots above predate this feature.
+
+1. Enroll Iran, Germany and optionally the Netherlands. Run the same service on port `8080` at both destinations. In Network Design create a Direct Iran–Germany cable using TLS on `24443` and entry `18080:8080`. Use Edit for an active cable.
+
+2. Enable Automatic fallback. For a protocol outage, choose Same server abroad and QUIC on `24444`. For host failure select the Netherlands as standby. You may also change protocol at the same time. Each cable has one standby.
+
+3. Direct listens on the standby destination. Reverse listens in Iran. Allow QUIC over UDP from the peer in the provider firewall. Apply the cable and verify Standby ready. New tunnel → Multi-location also offers this control per destination row.
+
+In a test environment stop only the primary carrier. Make a fresh request through the same Iran entry. Using standby means the primary carriers are down and the backup is connected. Once the primary returns, new streams prefer it again.
+
+> Fallback detects carrier loss. It does not cover application failure behind a healthy carrier, an Iran hub outage or migration of broken streams. A warm standby uses resources and keepalive traffic. Kernel tunnels are excluded.
 
 ### Map controls
 
