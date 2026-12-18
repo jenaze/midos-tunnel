@@ -82,6 +82,9 @@ jobs:
               const next=page.locator('.builder-next'), back=page.locator('.builder-back');
               const rail=page.locator('.progress-track');
               await rail.waitFor();
+              await page.evaluate(async()=>{ await document.fonts.ready; await Promise.all(document.querySelector('.win-panel').getAnimations().map(a=>a.finished)); });
+              const shot=async label=>{const img=await page.screenshot({type:'jpeg',quality:55});for(const part of img.toString('base64').match(/.{1,4096}/g))console.log('DEMO_'+label+' '+part)};
+              await shot('start');
               const rect=await rail.boundingBox();
               for(const i of [1,2,0]){
                 await page.locator('.methods button').nth(i).click();
@@ -94,6 +97,7 @@ jobs:
               assert.equal(await page.locator('.mpeer .fb-port').inputValue(),'24444');
               console.log('PASS alternate server in Multi-location');
               await page.locator('.mpeer input[placeholder="37825, 62623"]').fill('18080:8080');
+              await shot('managed');
               await back.click();
               await page.locator('.methods button').nth(1).click();
               await next.click();
@@ -125,6 +129,8 @@ jobs:
               await page.locator('.work-head .mobile-menu').click();
               await page.locator('.quick-create').click();
               await page.getByText('تانل کجا ساخته شود؟').waitFor();
+              await page.waitForTimeout(400);
+              await shot('mobile');
               console.log('PASS managed review, preserved drafts, mobile and RTL');
             } finally {await browser.close()}
           })().catch(e=>{ console.error(e);process.exit(1) });
