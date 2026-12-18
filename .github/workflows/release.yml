@@ -10,7 +10,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [feat/link-benchmark-release, feat/protocol-lab, fix/reliability-review, feat/multi-ip-bonding, ci/node24-actions, feat/bilingual-designer]
+    branches: [feat/link-benchmark-release, feat/protocol-lab, fix/reliability-review, feat/multi-ip-bonding, ci/node24-actions, feat/bilingual-designer, feat/managed-fallback]
     tags: ['v*']
 permissions:
   contents: read
@@ -62,6 +62,11 @@ jobs:
               await page.waitForTimeout(800);
               assert.equal(saved.links[0].bond_paths.length,4);
               assert.equal(saved.links[0].bond_mode,'balance');
+              await page.locator('.fb-toggle').check();
+              await page.locator('.fb-port').fill('28443');
+              await page.waitForTimeout(900);
+              assert.equal(saved.links[0].fallback.port,28443);
+              assert.equal(saved.links[0].fallback.transport,'quic');
               console.log('PASS SVG, language and saved 4 paths');
               await page.locator('a[href*="benchmark?"]').click();
               await page.locator('.lab').waitFor();
@@ -72,6 +77,14 @@ jobs:
               assert(!/[؀-ۿ]/.test(await page.locator('.lab').innerText()));
               assert.equal(await page.locator('.lab tbody tr').count(),15);
               console.log('PASS English and Persian report');
+              nodes.push({...nodes[1],id:'backup',label:'Backup',ip:'192.0.2.3'});
+              await page.goto('http://127.0.0.1:49192/#/new');
+              await page.getByText('Multi-location',{exact:true}).first().click();
+              await page.locator('.mpeer select').first().selectOption('kharej');
+              await page.locator('.mpeer .fb-toggle').check();
+              await page.locator('.mpeer .fb select').first().selectOption('backup');
+              assert.equal(await page.locator('.mpeer .fb-port').inputValue(),'24444');
+              console.log('PASS alternate server in Multi-location');
             } finally {await browser.close()}
           })().catch(e=>{ console.error(e);process.exit(1) });
           BROWSER
@@ -111,6 +124,8 @@ jobs:
       - run: bash scripts/package.sh
         env:
           VERSION: ${{ inputs.version || (github.ref_type == 'tag' && github.ref_name) || '0.0.0-preview' }}
+      - name: Test live direct and reverse fallback on loopback
+        run: python3 scripts/fallback_test.py
       - name: Verify packaged protocol probe on loopback
         run: |
           python3 - <<'PY'

@@ -21,11 +21,23 @@ export const STEP_ICON = { run: '◌', ok: '✓', bad: '✕', warn: '!', skip: '
 export const roleOf = (n, selfRole) => (n.kind === 'self' ? selfRole : n.kind);
 export const nodeName = (n) => n.label || n.ip || n.host || n.id;
 
+export function standbyStatus(l, byId) {
+  if (!l?.fallback || !l.tunnel) return '';
+  const ir = [byId[l.a], byId[l.b]].find(n => n?.role === 'iran' || n?.kind === 'iran');
+  const row = ir?.stats?.tunnels?.find(x => x.name === l.tunnel);
+  if (!row || ir.stats.error || row.active !== 'active') return '';
+  if (!row.standby) return t('پشتیبان قطع');
+  return row.carriers > row.standby ? t('پشتیبان آماده') : t('پشتیبان فعال');
+}
+
 // cableState reads a cable's health from the live samples of its two servers.
 export function cableState(l, byId) {
   if (!l.tunnel) return 'draft';
   const ends = [byId[l.a], byId[l.b]].filter(Boolean);
   if (ends.length < 2) return 'missing';
+  const fallback = standbyStatus(l, byId);
+  if (fallback === t('پشتیبان فعال')) return 'warn';
+  if (fallback === t('پشتیبان قطع') && ends.some(n => n.stats?.tunnels?.some(x=>x.name===l.tunnel && x.carriers>0))) return 'warn';
   if (ends.some((n) => n.stats && n.stats.error)) return 'down';
   if (ends.some((n) => !n.stats)) return 'warn';
   if (l.kind === 'kernel') {
@@ -70,7 +82,7 @@ export function fleetTunnels(fleet) {
     .map((l) => {
       const [iran, kharej] = byId[l.a].role === 'kharej' ? [byId[l.b], byId[l.a]] : [byId[l.a], byId[l.b]];
       return { id: l.id, name: l.kind === 'kernel' ? 'kernel' : l.tunnel, from: nodeName(iran), to: nodeName(kharej),
-        kind: cableKindText(l, KERNEL_MODES), st: cableState(l, byId), rtt: cableRtt(l, byId),
+        kind: [cableKindText(l, KERNEL_MODES), standbyStatus(l, byId)].filter(Boolean).join(' · '), st: cableState(l, byId), rtt: cableRtt(l, byId),
         ports: portPairs(l.ports), udp: portPairs(l.udp_ports) };
     });
 }

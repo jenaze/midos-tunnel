@@ -46,6 +46,7 @@ type linkInfo struct {
 
 // carrier is one transport connection plus what is known about its path.
 type carrier struct {
+	standby bool
 	net.Conn
 	path int
 	ep    Endpoint

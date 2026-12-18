@@ -19,6 +19,9 @@ import (
 // the server dials the client instead, so the server abroad needs no open
 // inbound port at all.
 type Config struct {
+	FastKeepAlive bool `json:"fast_keepalive,omitempty"`
+	standbyPath bool
+	Standby *Config `json:"standby,omitempty"` // Iran only: carrier settings, never another user listener
 	Mode string `json:"mode"` // "server" (abroad) or "client" (Iran side)
 	PSK  string `json:"psk"`  // shared secret, identical on both ends
 	Name string `json:"name"` // label for logs and the stats endpoint
@@ -335,6 +338,15 @@ func loadConfig(path string) (*Config, error) {
 
 // normalize validates the configuration and fills in defaults.
 func (c *Config) normalize() error {
+	if b := c.Standby; b != nil {
+		if c.Mode != "client" || b.Mode != "client" || b.Standby != nil || b.Reverse != c.Reverse || b.BondMode != "" || b.PSK == c.PSK {
+			return errors.New("invalid standby carrier configuration")
+		}
+		b.standbyPath = true
+		if err := b.normalize(); err != nil {
+			return fmt.Errorf("standby: %w", err)
+		}
+	}
 	if len(c.PSK) < 16 {
 		return errors.New("psk must be at least 16 characters")
 	}

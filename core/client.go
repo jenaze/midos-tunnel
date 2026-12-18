@@ -35,6 +35,8 @@ type session struct {
 // slot whose carrier died. In reverse mode the server opens the carriers, and
 // the pool simply uses whichever of them are alive.
 type carrierPool struct {
+	standby *carrierPool
+	onBackup atomic.Bool
 	cfg  *Config
 	next atomic.Uint64
 
@@ -84,6 +86,10 @@ func smuxConfig(cfg *Config) *smux.Config {
 	c := smux.DefaultConfig()
 	c.KeepAliveInterval = 20 * time.Second
 	c.KeepAliveTimeout = 60 * time.Second
+	if cfg.FastKeepAlive {
+		c.KeepAliveInterval = 5 * time.Second
+		c.KeepAliveTimeout = 15 * time.Second
+	}
 	c.MaxReceiveBuffer = t.recvBuf
 	c.MaxStreamBuffer = t.streamBuf
 	if cfg.MuxVersion == 2 {
@@ -95,6 +101,9 @@ func smuxConfig(cfg *Config) *smux.Config {
 
 // stream returns a multiplexed stream on a live carrier.
 func (p *carrierPool) stream() (*smux.Stream, error) {
+	if p.standby != nil {
+		return p.preferredStream()
+	}
 	if !p.cfg.dials() {
 		return p.acceptedStream()
 	}
@@ -146,6 +155,7 @@ func newSession(cfg *Config, c *carrier) (*session, error) {
 		_ = c.Close()
 		return nil, err
 	}
+	c.standby = cfg.standbyPath
 	stats.addCarrier(c)
 	s := &session{Session: ns, c: c}
 	go func() {
@@ -196,7 +206,10 @@ func (p *carrierPool) addAccepted(s *session) {
 }
 
 func (p *carrierPool) acceptedStream() (*smux.Stream, error) {
-	deadline := time.Now().Add(reverseWait)
+	return p.acceptedUntil(time.Now().Add(reverseWait))
+}
+
+func (p *carrierPool) acceptedUntil(deadline time.Time) (*smux.Stream, error) {
 	for {
 		p.mu.Lock()
 		live := p.accepted[:0]
@@ -364,10 +377,16 @@ func runClient(cfg *Config) error {
 	}
 	pool := newCarrierPool(cfg)
 	defer pool.closeAll()
+	if cfg.Standby != nil {
+		pool.standby = newCarrierPool(cfg.Standby)
+		defer pool.standby.closeAll()
+	}
 	go serveStats(cfg, pool)
 
-	errCh := make(chan error, len(maps)+len(udpMaps)+1)
-	if !cfg.dials() {
+	errCh := make(chan error, len(maps)+len(udpMaps)+2)
+	for _, pool := range []*carrierPool{pool, pool.standby} {
+		if pool == nil || pool.cfg.dials() { continue }
+		cfg := pool.cfg
 		log.Printf("reverse mode: waiting for the server to open carriers")
 		go func() {
 			errCh <- listenCarriers(cfg, func(c *carrier) {

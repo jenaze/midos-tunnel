@@ -307,6 +307,11 @@ func boundAddrs(c *Config) []string {
 		add("tcp", c.GRPCListen)
 		add("tcp", c.SSHListen)
 		add("udp", c.DNSListen)
+		if c.Standby != nil {
+			b := *c.Standby
+			b.Mode, b.Reverse = "server", false // carrier listeners only
+			out = append(out, boundAddrs(&b)...)
+		}
 	}
 	return out
 }

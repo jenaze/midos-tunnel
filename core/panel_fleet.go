@@ -921,6 +921,7 @@ mv -f "$T" ` + remoteBin + "\n" + unit + restart
 // ---------------------------------------------------------------------------
 
 type nodeTunnel struct {
+	Standby int `json:"standby,omitempty"`
 	Paths map[int]float64 `json:"paths,omitempty"` // 1-based carrier ID to RTT in ms, zero if unmeasured
 	Name     string  `json:"name"`
 	Active   string  `json:"active"`
@@ -1036,6 +1037,7 @@ func parseStats(out string, prev *rawSample, now time.Time) (nodeStats, rawSampl
 					t.Carriers = len(d.Carriers)
 					t.Bytes = bytesFromStats(&d)
 					for _, c := range d.Carriers {
+						if c.Standby { t.Standby++ }
 					if c.Path > 0 && c.Path <= maxPaths {
 						if t.Paths == nil {
 							t.Paths = make(map[int]float64)
@@ -1535,11 +1537,23 @@ func (s *panelServer) applyDirect(ctx context.Context, t topology, l topoLink) (
 	}
 	var results []stepResult
 	// the listening end first, so the dialing end finds it up
-	order := []struct {
+	type deployment struct {
 		e    fleetEnd
 		c    *Config
 		open []string
-	}{{kharej, kc, kOpen}, {iran, ic, iOpen}}
+	}
+	order := []deployment{{kharej, kc, kOpen}, {iran, ic, iOpen}}
+	if l.Fallback != nil {
+		if err := checkFallbacks(t); err != nil { return nil,err }
+		backup,err := s.endOf(t,l.backupID(t))
+		if err != nil { return nil,err }
+		l.Tunnel = name
+		bk,extra,open,err := attachStandby(l,ic,iran.host,backup.host)
+		if err != nil { return nil,err }
+		kc.FastKeepAlive = true
+		order[1].open = append(iOpen,extra...)
+		order = append(order,deployment{backup,bk,open})
+	}
 	if l.Reverse {
 		order[0], order[1] = order[1], order[0]
 	}
@@ -1551,7 +1565,7 @@ func (s *panelServer) applyDirect(ctx context.Context, t topology, l topoLink) (
 			results = append(results, stepResult{Step: nodeName(o.e.node) + " (" + o.e.host + ")", Error: err.Error(), Output: tailLines(up.String(), 20)})
 			return results, fmt.Errorf("به‌روزرسانی باینری روی «%s» ناموفق بود", nodeName(o.e.node))
 		}
-		out, err := deployTunnel(ctx, o.e, name, o.c, o.open)
+		out, err := deployTunnel(ctx, o.e, o.c.Name, o.c, o.open)
 		res := stepResult{Step: nodeName(o.e.node) + " (" + o.e.host + ")", OK: err == nil, Output: out}
 		if err != nil {
 			res.Error = err.Error()
@@ -1801,6 +1815,15 @@ func (s *panelServer) takeDown(ctx context.Context, t topology, l topoLink) ([]s
 		}
 	}
 	if l.Tunnel != "" && l.Kind == "direct" {
+		if l.Fallback != nil {
+			e, err := s.endOf(t,l.backupID(t))
+			if err == nil {
+				var out string
+				out,err = removeTunnelOn(ctx,e,l.backupName())
+				add(e,out,err)
+			}
+			keepErr(err)
+		}
 		for _, id := range []string{l.A, l.B} {
 			e, err := s.endOf(t, id)
 			if err != nil {
@@ -1845,7 +1868,9 @@ func (s *panelServer) takeDown(ctx context.Context, t topology, l topoLink) ([]s
 // that do not apply to the cable's kind are cleared.
 func cableSettings(l, req topoLink) topoLink {
 	l.Kind, l.Ports, l.UDPPorts = req.Kind, req.Ports, req.UDPPorts
+	l.Fallback = req.Fallback
 	if l.Kind == "kernel" {
+		l.Fallback = nil
 		l.Mode = firstNonEmpty(req.Mode, "esp")
 		l.BondMode, l.BondPaths = "", nil
 		l.Transport, l.Port, l.Reverse, l.Preset, l.Carriers, l.MuxVersion = "", 0, false, "", 0, 0
@@ -1993,6 +2018,14 @@ func (s *panelServer) handleFleetEdit(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	var results []stepResult
+	if next.Fallback != nil {
+		if _,err := s.endOf(t,next.backupID(t)); err != nil { jsonError(w,http.StatusBadRequest,err.Error());return }
+	}
+	if old.Kind == next.Kind && old.Fallback != nil && old.backupID(t) != next.backupID(t) {
+		e,err := s.endOf(t,old.backupID(t))
+		if err == nil { _,err = removeTunnelOn(ctx,e,old.backupName()) }
+		if err != nil { jsonError(w,http.StatusBadGateway,err.Error());return }
+	}
 	if old.Kind != next.Kind {
 		res, err := s.takeDown(ctx, t, old)
 		results = append(results, res...)
@@ -2117,7 +2150,7 @@ func (s *panelServer) handleFleetReaddress(w http.ResponseWriter, r *http.Reques
 	var firstErr error
 	hubs := map[string]bool{}
 	for _, l := range t.Links {
-		if l.Tunnel == "" || (l.A != n.ID && l.B != n.ID) {
+		if l.Tunnel == "" || (l.A != n.ID && l.B != n.ID && l.backupID(t) != n.ID) {
 			continue
 		}
 		var res []stepResult
@@ -2274,6 +2307,12 @@ func (s *panelServer) handleFleetRemove(w http.ResponseWriter, r *http.Request) 
 	defer cancel()
 	var results []stepResult
 	var warn []string
+	for _, l := range t.Links {
+		if l.Fallback != nil && l.Fallback.Node == n.ID && l.A != n.ID && l.B != n.ID {
+			jsonError(w,http.StatusBadRequest,"ابتدا سرور پشتیبان را در تنظیمات تانل تغییر دهید")
+			return
+		}
+	}
 	for _, l := range t.Links {
 		if l.A != n.ID && l.B != n.ID {
 			continue

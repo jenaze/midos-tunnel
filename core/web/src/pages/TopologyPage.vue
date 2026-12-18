@@ -1,4 +1,5 @@
 <script setup>
+import FallbackFields from '../components/FallbackFields.vue';
 import { bondError, ipv4, pathRows } from '../lib/bond.js';
 import BondFields from '../components/BondFields.vue';
 import { ref, reactive, computed, shallowRef, toRaw, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
@@ -10,7 +11,7 @@ import { confirmBox } from '../lib/confirm.js';
 import { split, bytes, fa } from '../lib/format.js';
 import { t, i18n, pct } from '../lib/i18n.js';
 import { TRANSPORTS, PRESETS, MUX_VERSIONS, MUX_HELP, DETECTABLE_HELP } from '../lib/constants.js';
-import { NODE_STATE, roleOf, nodeName, cableState, cableRtt, localPorts } from '../lib/fleet.js';
+import { standbyStatus, NODE_STATE, roleOf, nodeName, cableState, cableRtt, localPorts } from '../lib/fleet.js';
 import { createEngine, KIND, CABLE, KERNEL_MODES, snap, cableType } from '../topology/engine.js';
 import { DEF_PORT, STATE_TEXT, uid, serialize, cableLabel, benchSummary } from '../topology/model.js';
 import PageHead from '../components/PageHead.vue';
@@ -74,7 +75,7 @@ const liveById = () => {
   for (const n of topo.nodes) if (!m[n.id]) m[n.id] = { ...n, role: role(n) };
   return m;
 };
-const CABLE_KEYS = ['kind', 'transport', 'port', 'ports', 'udp_ports', 'reverse', 'preset', 'carriers', 'bond_mode', 'bond_paths', 'mux_version', 'mode', 'tunnel',
+const CABLE_KEYS = ['kind', 'fallback', 'transport', 'port', 'ports', 'udp_ports', 'reverse', 'preset', 'carriers', 'bond_mode', 'bond_paths', 'mux_version', 'mode', 'tunnel',
   'server_name', 'tls_fragment', 'rotate_sec', 'decoy', 'camouflage', 'pad'];
 const linkState = (l) => cableState(l, liveById());
 const linkRtt = (l) => cableRtt(l, liveById());
@@ -286,6 +287,7 @@ function setLinkKind(v) {
   if (v === 'kernel' && topo.links.some((x) => x.kind === 'kernel' && x.id !== l.id && (x.a === kh || x.b === kh))) { toast(t('این سرور خارج کابل کرنلی دیگری دارد'), 'err'); return; }
   l.kind = v === 'kernel' ? 'kernel' : 'direct';
   l.reverse = v === 'reverse';
+  if (v === 'kernel') delete l.fallback;
   if (v === 'kernel') l.mode = l.mode || 'esp';
   else { l.transport = l.transport || 'tls'; l.port = l.port || 443; }
   changed();
@@ -609,6 +611,8 @@ onBeforeUnmount(() => {
             <FormField :label="$t('پریست سرعت')"><select v-model="selLink.preset" :disabled="!!selLink.tunnel" @change="save"><option v-for="[v, t] in PRESETS" :key="v" :value="v">{{ $t(t) }}</option></select></FormField>
             <FormField :label="$t('تعداد حامل')"><input v-model.number="selLink.carriers" type="number" min="1" max="16" :disabled="!!selLink.tunnel || !!selLink.bond_mode" @input="save" /></FormField>
           </div>
+          <b v-if="selLink.fallback">{{ standbyStatus(selLink, liveById()) }}</b>
+          <FallbackFields :item="selLink" :disabled="!!selLink.tunnel" :nodes="topo.nodes.filter(n=>n.kind==='kharej' && isReady(n) && ![selLink.a,selLink.b].includes(n.id))" @change="changed" />
           <BondFields v-if="selLink.transport!=='icmp' && !selLink.tunnel" :l="selLink" :defaults="defaultsFor(selLink)" @change="focused=0; changed()" />
       <FormField :label="$t('مالتی‌پلکسر')" :hint="$t(MUX_HELP)">
             <select :value="selLink.mux_version || 1" :disabled="!!selLink.tunnel || !!selLink.bond_mode" @change="selLink.mux_version = Number($event.target.value); save()"><option v-for="[v, n] in MUX_VERSIONS" :key="v" :value="v">{{ $t(n) }}</option></select>
