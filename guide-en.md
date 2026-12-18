@@ -25,11 +25,15 @@
 
 ## Your first two-server tunnel
 
-> If the panel runs on a third host, “Where is this server?” refers to that host. In Network Design set the mother to manager only and draw the cable between the two enrolled servers. See Automatic fallback in that chapter for standby routing.
+> Panel on a separate machine? Select New tunnel → Between registered servers, choose Direct or Reverse and continue. Select the Iran and destination servers. Review port mappings before Confirm and create. See Multi-location for details. The example below covers local installation. Some screenshots show the previous interface.
+
+![Side navigation](walkthrough/en/workspace.jpg)
+
+**Side navigation** · On small screens open the menu from the top bar.
 
 You have a web service abroad and want users to reach it through the Iran server. Start in the panel installed on the Iran server. You can use this method without enrolling either machine in Servers.
 
-> Create tunnel sets up this end only. Next, open the tunnel, click Set up the other side and run the generated command on the server abroad.
+> Confirm and create sets up this end only. Next, open the tunnel, click Set up the other side and run the generated command on the server abroad.
 
 ### 1. Before you start
 
@@ -49,7 +53,7 @@ demo=$(mktemp -d) && cd "$demo" && printf 'midos-ok\n' > index.html && python3 -
 
 ### 2. Fill in the form in Iran
 
-1. Go to Tunnels › New tunnel. Enter `ir-web` and choose Iran (users) under Where is this server?
+1. Choose New tunnel → On the panel host → Direct → Continue. Enter `ir-web` and choose Iran (users) as the panel host role.
 
    ![Start here](walkthrough/en/new.jpg)
 
@@ -63,7 +67,7 @@ demo=$(mktemp -d) && cd "$demo" && printf 'midos-ok\n' > index.html && python3 -
 
    **Iran · direct dialer** · Enter the remote address and carrier port in the highlighted row. In Basics, entry 18080 maps to service 8080. Keep your own generated key.
 
-4. Check `client`, endpoint and port mapping in the preview. Click Create tunnel. An empty live carrier list is expected until the peer is installed.
+4. Check `client`, endpoint and port mapping in the preview. Click Review, then Confirm and create. An empty live carrier list is expected until the peer is installed.
 
    ![At the foot of the form · create the first end](walkthrough/en/submit.jpg)
 
@@ -173,7 +177,7 @@ midos-tunnel panel passwd
 
 ### When the server abroad must dial
 
-1. In Iran open New tunnel. Choose `ir-rev`, Iran and Reverse. If the first example is running, choose a new entry such as `18081:8080`.
+1. In Iran choose New tunnel → On the panel host → Reverse → Continue. Choose `ir-rev`, Iran and Reverse. If the first example is running, choose a new entry such as `18081:8080`.
 
 2. In Listening ports on this server enable TLS / WebSocket on `24444`. Allow that port in Iran from the server abroad. Keep unused listeners off.
 
@@ -337,7 +341,7 @@ Requires a fallback-capable build from main. Upgrade the manager and all partici
 
 2. Enable Automatic fallback. For a protocol outage, choose Same server abroad and QUIC on `24444`. For host failure select the Netherlands as standby. You may also change protocol at the same time. Each cable has one standby.
 
-3. Direct listens on the standby destination. Reverse listens in Iran. Allow QUIC over UDP from the peer in the provider firewall. Apply the cable and verify Standby ready. New tunnel → Multi-location also offers this control per destination row.
+3. Direct listens on the standby destination. Reverse listens in Iran. Allow QUIC over UDP from the peer in the provider firewall. Apply the cable and verify Standby ready. New tunnel → Between registered servers also offers this control per destination row.
 
 In a test environment stop only the primary carrier. Make a fresh request through the same Iran entry. Using standby means the primary carriers are down and the backup is connected. Once the primary returns, new streams prefer it again.
 
@@ -379,9 +383,17 @@ Enable Separate paths on map. Select a row to highlight its line. Green indicate
 
 ## Multi-location
 
-1. Choose Multi-location in New tunnel. Select a ready Iran hub, including the mother if it has this role. Review ports already in use.
+1. Choose New tunnel → Between registered servers, choose the connection type and continue. Select a ready Iran hub, including the mother if it has this role. Review ports already in use.
 
-2. Choose connection type, transport, preset, carrier count and Mux. Select or add a ready server abroad for each location and enter its TCP or UDP ports.
+   ![1 · Connection](walkthrough/en/method.jpg)
+
+   **1 · Connection** · Keep Between registered servers for a separate manager. Switching connection types leaves this screen in place until you continue.
+
+2. Choose transport, preset, carrier count and Mux. Select or add a ready server abroad for each location and enter its TCP or UDP ports.
+
+   ![2 · Configure](walkthrough/en/configure.jpg)
+
+   **2 · Configure** · Find preset, carriers and Mux under Advanced connection settings. Select a standby server in the same destination row for fallback.
 
 3. For example set `18080:8080` for Germany and `18081:8080` for the Netherlands. In reverse use different Iran carrier ports, e.g. 24443 and 24444. Verify the port map shows two distinct entries.
 
@@ -395,7 +407,11 @@ Enable Separate paths on map. Select a row to highlight its line. Green indicate
 
    **Final port map check** · Check both rows before deployment. For HTTP services, test both ports on the same Iran IP after deployment.
 
-5. Choose Build tunnels on all servers and inspect each row. Test both entries separately. This maps services to different hosts. For multiple IPs on the same pair use bonding.
+5. Choose Review → Confirm and create and inspect each row. Test both entries separately. This maps services to different hosts. For multiple IPs on the same pair use bonding.
+
+   ![3 · Review](walkthrough/en/confirm.jpg)
+
+   **3 · Review** · Verify host addresses and ports before confirming. Back retains the draft in this window.
 
 ### How can I verify that the destinations are correct?
 
@@ -428,13 +444,13 @@ Expect `DE-1` then `NL-1`. If reversed, check the destination for each entry in 
 
 > Check recovery console access, SSH routing and firewall rules first. The kernel form can treat empty ports as all ports. List allowed ports explicitly.
 
-1. Choose your local role and Kernel in New tunnel. Enter the local public IP, mode and ports. Start with one test service on an unused port such as 18080. Verify kernel module support and IPv4 forwarding.
+1. Choose New tunnel → On the panel host → Kernel → Continue and set the local role. Enter the local public IP, mode and ports. Start with one test service on an unused port such as 18080. Verify kernel module support and IPv4 forwarding.
 
 2. ESP is the encrypted default. ESP-in-UDP carries it over UDP. MOI (GRE identifier) and FOU differ from IPsec. Check IPsec support at both ends. Keep the kernel mode consistent for a hub.
 
 3. Start with the form’s suggested MTU of 1360. Match the shared passphrase when required. Give each peer a public IP, label and unique slot. For an Iran hub with peer `de` in slot `1`, use slot `1` abroad as well.
 
-4. For two-sided installation verify the management SSH address, user, port and password or key. The watchdog supports recovery. Build the kernel tunnel at both ends and inspect the output.
+4. For two-sided installation verify the management SSH address, user, port and password or key. The watchdog supports recovery. Choose Review → Confirm and create and inspect the output.
 
    ![Iran · kernel hub with one peer](walkthrough/en/kernel.jpg)
 
