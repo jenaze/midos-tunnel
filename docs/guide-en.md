@@ -219,6 +219,14 @@ Tunnels contains local entries, creation and managed links between other servers
 
 Start and Stop control the service. Restart interrupts sessions. Finish Edit with Save and restart. Coordinate changes to PSK, Mux, direction, path or carrier port with the peer. Back up before deleting and check the other end for a remaining service.
 
+### Restart both ends
+
+In Tunnels use Restart both ends beside Edit, or select an applied cable in Network Design. Verify the two hosts and select the intended cable for a shared kernel hub. For standalone tunnels Restart locally only affects the panel host.
+
+> Confirmation interrupts existing connections. A kernel hub restart affects every peer on that hub. Settings, ports and keys are preserved. The standby service restarts only if you select the separate checkbox.
+
+Read each result separately. If one fails, check management access and service status on that host. An active unit alone does not confirm end-to-end connectivity. After reconnection, test the Iran entry with the destination application.
+
 ### Details and diagnosis
 
 Inspect role, service name, prioritized endpoints or listeners, ports, version and last error. Add a backup route for failure of the main endpoint. This alone does not combine bandwidth.
@@ -332,6 +340,10 @@ For migration choose Change IP, check the new address, SSH port and affected lin
    **Apply to both hosts** · Verify the entry mapping and carrier port before applying. This managed method does not require the manual peer command.
 
 4. For multiple cables resolve entry and carrier conflicts first, then Apply all cables. For an active cable use Edit this tunnel to change it or Reapply to rebuild existing settings.
+
+### Restart both ends
+
+Select the cable and choose Restart both ends beside Edit. Reapply rebuilds the configuration. See Tunnels for interruption and standby details.
 
 ### Automatic fallback
 
