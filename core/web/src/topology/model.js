@@ -23,6 +23,7 @@ export function serialize(topo) {
       server_name: l.server_name || undefined, tls_fragment: l.tls_fragment || undefined, rotate_sec: l.rotate_sec || undefined,
       decoy: l.decoy || undefined, camouflage: l.camouflage || undefined, pad: l.pad || undefined,
       mode: l.mode || undefined, tunnel: l.tunnel || undefined,
+      fallback: l.kind === 'direct' ? l.fallback : undefined,
       ...bondSettings(l),
     })),
   };
@@ -32,7 +33,7 @@ export function cableLabel(l, rtt) {
   const tr = l.kind === 'direct'
     ? trName(l.transport) + (l.transport === 'icmp' ? '' : ' :' + (l.port || ''))
     : t((KERNEL_MODES.find((m) => m[0] === l.mode) || [null, l.mode])[1]);
-  return t(CABLE[cableType(l)].name) + ' · ' + tr + (rtt != null ? ' · ' + Math.round(rtt) + 'ms' : '');
+  return t(CABLE[cableType(l)].name) + ' · ' + tr + (l.fallback ? ' ⇢ ' + trName(l.fallback.transport) + ' :' + l.fallback.port : '') + (rtt != null ? ' · ' + Math.round(rtt) + 'ms' : '');
 }
 
 // ------------------------------------------------------------ benchmark

@@ -10,7 +10,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [feat/link-benchmark-release, feat/protocol-lab, fix/reliability-review, feat/multi-ip-bonding, ci/node24-actions, feat/bilingual-designer]
+    branches: [feat/link-benchmark-release, feat/protocol-lab, fix/reliability-review, feat/multi-ip-bonding, ci/node24-actions, feat/bilingual-designer, feat/managed-fallback]
     tags: ['v*']
 permissions:
   contents: read
@@ -62,6 +62,11 @@ jobs:
               await page.waitForTimeout(800);
               assert.equal(saved.links[0].bond_paths.length,4);
               assert.equal(saved.links[0].bond_mode,'balance');
+              await page.locator('.fb-toggle').check();
+              await page.locator('.fb-port').fill('28443');
+              await page.waitForTimeout(900);
+              assert.equal(saved.links[0].fallback.port,28443);
+              assert.equal(saved.links[0].fallback.transport,'quic');
               console.log('PASS SVG, language and saved 4 paths');
               await page.locator('a[href*="benchmark?"]').click();
               await page.locator('.lab').waitFor();

@@ -38,6 +38,7 @@ type topoNode struct {
 }
 
 type topoLink struct {
+	Fallback *fallbackRoute `json:"fallback,omitempty"`
 	ID        string `json:"id"`
 	A         string `json:"a"`
 	B         string `json:"b"`
@@ -188,7 +189,7 @@ func checkTopology(t *topology) error {
 			}
 		}
 	}
-	return nil
+	return checkFallbacks(*t)
 }
 
 // linkRemote runs the peer command on the far server; tests replace it.
