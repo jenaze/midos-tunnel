@@ -191,7 +191,7 @@ defineExpose({submit, review, busy, finished, check});
           </select>
         </FormField>
         <p v-if="!iranChoices.length" class="hint warn">{{ $t('هیچ سرور ایرانی آماده نیست؛ اول در صفحهٔ سرورها یک سرور ایران اضافه کنید.') }}</p>
-        <button v-if="!iranChoices.length" type="button" class="btn small" @click="adding=true"><AppIcon name="plus"/>{{ $t('ثبت سرور') }}</button>
+        <button v-if="!iranChoices.length" type="button" class="btn small" @click="adding='iran'"><AppIcon name="plus"/>{{ $t('سرور ایران را اضافه کنید') }}</button>
         <CableFields :fixed-kind="!!direction" :l="f" :with-ports="false" />
         <p class="hint">{{ $t('هر سرور خارج پورت‌های خودش را دارد؛ کاربر با پورتی که وصل می‌شود لوکیشن را انتخاب می‌کند.') }}</p>
         <div v-if="existing.length" class="mexist">
@@ -228,7 +228,7 @@ defineExpose({submit, review, busy, finished, check});
         <p v-else class="hint">{{ $t('اگر سرویس روی همهٔ سرورهای خارج همان پورت‌ها را دارد، 37826:37825 یعنی پورت 37826 ایران به پورت 37825 آن سرور.') }}</p>
         <div class="mpeer-actions">
           <button type="button" class="btn small" :disabled="busy || finished || rows.length < 2" @click="suggestPorts"><AppIcon name="redo" /> {{ $t('پورت جدا برای بقیهٔ لوکیشن‌ها') }}</button>
-          <button type="button" class="btn small" :disabled="busy || finished" @click="adding = true"><AppIcon name="plus" /> {{ $t('افزودن سرور خارج تازه') }}</button>
+          <button type="button" class="btn small" :disabled="busy || finished" @click="adding = 'kharej'"><AppIcon name="plus" /> {{ $t('افزودن سرور خارج تازه') }}</button>
         </div>
       </div>
     </div>
@@ -265,7 +265,7 @@ defineExpose({submit, review, busy, finished, check});
       <button type="button" class="btn" :disabled="busy" @click="emit('cancel')">{{ $t(finished ? 'بستن' : 'انصراف') }}</button>
     </div>
 
-    <AddServerWindow v-if="adding" @close="adding = false; load()" @added="load()" />
+    <AddServerWindow v-if="adding" :node="{kind:adding}" @close="adding = false; load()" @added="load()" />
   </div>
 </template>
 
