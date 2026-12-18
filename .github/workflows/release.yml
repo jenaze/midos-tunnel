@@ -10,7 +10,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [feat/link-benchmark-release, feat/protocol-lab, fix/reliability-review, feat/multi-ip-bonding, ci/node24-actions, feat/bilingual-designer, feat/managed-fallback]
+    branches: [feat/link-benchmark-release, feat/protocol-lab, fix/reliability-review, feat/multi-ip-bonding, ci/node24-actions, feat/bilingual-designer, feat/managed-fallback, feat/material-workspace]
     tags: ['v*']
 permissions:
   contents: read
@@ -39,13 +39,14 @@ jobs:
               const page=await browser.newPage({viewport:{width:1500,height:960}});
               page.setDefaultTimeout(9000);
               page.on('pageerror', e=>console.error('UI Error',e));
-              let saved;
+              let saved, submitted;
               const nodes=['iran','kharej'].map((kind,i)=>({kind,label:kind,role:kind,ip:'192.0.2.'+(i+1),id:kind,x:200*i-100,y:0,state:'ready'}));
               const data={nodes,links:[],self_role:'none'};
               await page.route('**/api/**',async route=>{
                 const req=route.request(), key=new URL(req.url()).pathname;
                 if(key==='/api/topology' && req.method()==='PUT') saved=req.postDataJSON();
-                const json={'/api/session':{hostname:'test'},'/api/fleet':data,'/api/topology':{topology:data},'/api/tunnels':[],'/api/protocol-probe':{rtt:12,upload:33,download:44}}[key]||{};
+                if(key==='/api/fleet/links') submitted=req.postDataJSON();
+                const json={'/api/fleet/links':{ids:['sample']},'/api/fleet/apply':{results:[]},'/api/session':{hostname:'test'},'/api/fleet':data,'/api/topology':{topology:data},'/api/tunnels':[],'/api/protocol-probe':{rtt:12,upload:33,download:44}}[key]||{};
                 await route.fulfill({json});
               });
               await page.goto('http://127.0.0.1:49192/#/topology');
@@ -79,12 +80,82 @@ jobs:
               console.log('PASS English and Persian report');
               nodes.push({...nodes[1],id:'backup',label:'Backup',ip:'192.0.2.3'});
               await page.goto('http://127.0.0.1:49192/#/new');
-              await page.getByText('Multi-location',{exact:true}).first().click();
+              const next=page.locator('.builder-next'), back=page.locator('.builder-back');
+              const rail=page.locator('.progress-track');
+              await rail.waitFor();
+              await page.evaluate(async()=>{ await document.fonts.ready; await Promise.all(document.querySelector('.win-panel').getAnimations().map(a=>a.finished)); });
+              const rect=await rail.boundingBox();
+              for(const i of [1,2,0]){
+                await page.locator('.methods button').nth(i).click();
+                assert.deepEqual(await rail.boundingBox(),rect);
+              }
+              await next.click();
               await page.locator('.mpeer select').first().selectOption('kharej');
               await page.locator('.mpeer .fb-toggle').check();
               await page.locator('.mpeer .fb select').first().selectOption('backup');
               assert.equal(await page.locator('.mpeer .fb-port').inputValue(),'24444');
               console.log('PASS alternate server in Multi-location');
+              await page.locator('.mpeer input[placeholder="37825, 62623"]').fill('18080:8080');
+              await page.locator('.builder-scroll').evaluate(el=>el.scrollTop=0);
+              await back.click();
+              await page.locator('.methods button').nth(1).click();
+              await next.click();
+              assert.equal(await page.locator('.mpeer .fb select').first().inputValue(),'backup');
+              await next.click();
+              await page.locator('.review').waitFor();
+              assert.match(await page.locator('.review').innerText(),/18080:8080/);
+              await back.click();
+              await back.click();
+              await page.locator('.choice-grid').first().locator('button').last().click();
+              await next.click();
+              await page.locator('input[placeholder="uk-1"]').fill('draft');
+              await back.click();
+              await page.locator('.methods button').nth(2).click();
+              await next.click();
+              await page.locator('.kform').waitFor();
+              await back.click();
+              await page.locator('.methods button').first().click();
+              await next.click();
+              assert.equal(await page.locator('input[placeholder="uk-1"]').inputValue(),'draft');
+              await page.setViewportSize({width:390,height:844});
+              await back.click();
+              assert(await page.locator('.builder-scroll').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+              await page.keyboard.press('Escape');
+              await page.locator('.work-head .mobile-menu').click();
+              await page.locator('#workspace-menu nav a').first().waitFor();
+              await page.keyboard.press('Escape');
+              await page.locator('.lang-switch').click();
+              await page.locator('.work-head .mobile-menu').click();
+              await page.locator('.quick-create').click();
+              await page.getByText('تانل کجا ساخته شود؟').waitFor();
+              await page.waitForTimeout(400);
+              await page.keyboard.press('Escape');
+              await page.setViewportSize({width:1440,height:940});
+              await page.goto('http://127.0.0.1:49192/#/tunnels');
+              await page.locator('#workspace-menu a.on').waitFor();
+              await page.locator('.lang-switch').click();
+              await page.waitForTimeout(500);
+              await page.locator('.lang-switch').click();
+              await page.waitForTimeout(600);
+              await page.locator('.quick-create').click();
+              await page.locator('.builder').waitFor();
+              await page.waitForTimeout(400);
+              await next.click();
+              await page.locator('.mpeer select').first().selectOption('kharej');
+              await page.locator('.mpeer input[placeholder="37825, 62623"]').fill('18080:8080');
+              await page.locator('.mpeer .fb-toggle').check();
+              await page.locator('.mpeer .fb select').first().selectOption('backup');
+              await page.locator('.builder-scroll').evaluate(el=>el.scrollTop=0);
+              await next.click();
+              await page.locator('.review').waitFor();
+              assert.equal(submitted,undefined);
+              await next.click();
+              await page.locator('.mjob-st.ok').waitFor();
+              assert.equal(submitted.links[0].a,'iran');
+              assert.equal(submitted.links[0].b,'kharej');
+              assert.equal(submitted.links[0].fallback.node,'backup');
+              assert.equal(submitted.links[0].ports,'18080:8080');
+              console.log('PASS managed review, preserved drafts, mobile and RTL');
             } finally {await browser.close()}
           })().catch(e=>{ console.error(e);process.exit(1) });
           BROWSER

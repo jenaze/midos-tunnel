@@ -15,7 +15,7 @@ onMounted(boot);
 </script>
 
 <template>
-  <HudBackground />
+  <HudBackground v-if="!store.session" />
   <div v-if="!store.booted" class="boot"><div class="boot-mark"></div></div>
   <LoginPage v-else-if="!store.session" />
   <ShellLayout v-else />

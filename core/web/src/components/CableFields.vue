@@ -12,6 +12,7 @@ import StealthFields from './StealthFields.vue';
 // is given in place; the edit window and the multi-location form share it.
 const props = defineProps({
   l: { type: Object, required: true },
+  fixedKind: Boolean,
   withPorts: { type: Boolean, default: true }, // false: the caller asks per server
 });
 // every transport but ssh, which needs a login field a cable does not have
@@ -44,7 +45,7 @@ function noteTransport() { lastTransport = props.l.transport; }
 
 <template>
   <div class="cable-fields">
-    <FormField :label="$t('نوع کابل')"><SegControl :model-value="kind" :options="[['direct', $t('مستقیم')], ['reverse', $t('معکوس')], ['kernel', $t('کرنلی')]]" @update:model-value="setKind" /></FormField>
+    <FormField v-if="!fixedKind" :label="$t('نوع کابل')"><SegControl :model-value="kind" :options="[['direct', $t('مستقیم')], ['reverse', $t('معکوس')], ['kernel', $t('کرنلی')]]" @update:model-value="setKind" /></FormField>
     <p v-if="l.kind === 'direct'" class="muted">{{ l.reverse
       ? $t('معکوس: سرور خارج به سرور ایران وصل می‌شود؛ پورت حامل روی ایران باز می‌شود و روی خارج پورت ورودی لازم نیست. برای خارجی که پشت فایروال است یا IP ورودی‌اش بسته است.')
       : $t('مستقیم: سرور ایران به سرور خارج وصل می‌شود؛ پورت حامل روی خارج باز می‌شود.') }}</p>
@@ -64,6 +65,8 @@ function noteTransport() { lastTransport = props.l.transport; }
         </FormField>
         <FormField :label="$t('پورت‌های UDP (اختیاری)')"><input v-model="l.udp_ports" type="text" dir="ltr" placeholder="51820" /></FormField>
       </template>
+      <details class="adv" :open="!fixedKind">
+        <summary>{{ $t('تنظیمات پیشرفتهٔ اتصال') }}</summary>
       <div class="row">
         <FormField :label="$t('پریست سرعت')"><select v-model="l.preset"><option v-for="[v, n] in PRESETS" :key="v" :value="v">{{ $t(n) }}</option></select></FormField>
         <FormField :label="$t('تعداد حامل')"><input v-model.number="l.carriers" type="number" min="1" max="16" :disabled="!!l.bond_mode || l.transport === 'icmp'" /></FormField>
@@ -74,6 +77,7 @@ function noteTransport() { lastTransport = props.l.transport; }
       </FormField>
       <p v-if="l.transport === 'icmp'" class="hint warn">{{ $t(DETECTABLE_HELP) }}</p>
       <StealthFields :l="l" @change="noteTransport" />
+      </details>
     </template>
     <template v-else>
       <p class="hint warn">{{ $t(DETECTABLE_HELP) }}</p>

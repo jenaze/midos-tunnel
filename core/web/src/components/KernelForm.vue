@@ -47,7 +47,7 @@ async function submit() {
   try {
     const r = await api('POST', '/api/kernel/create', body);
     out.value = steps(r.results);
-    if (r.ok) { toast(t('تانل کرنلی ساخته شد'), 'ok'); setTimeout(() => emit('done'), 1800); }
+    if (r.ok) { toast(t('تانل کرنلی ساخته شد'), 'ok'); setTimeout(() => emit('done'), 1800); return; }
     else toast(t('بعضی مراحل خطا داشت؛ خروجی را ببینید'), 'err');
   } catch (e) {
     // the per-step results of a failed run ride on the error
@@ -60,6 +60,12 @@ async function submit() {
 onMounted(async () => {
   try { const k = await api('GET', '/api/kernel'); if (k.installed) existing.value = k; } catch (_) { /* informational only */ }
 });
+const review = computed(() => [
+  [t('ترنسپورت'), f.mode], [t('میزبان پنل'), f.selfIP],
+  ...peers.value.map(p=>[t('سمت مقابل'),p.ip]),
+  ...(existing.value ? [[t('هشدار'),t('تانل کرنلی فعلی جایگزین می‌شود.')]] : [])
+]);
+defineExpose({submit, busy, review});
 </script>
 
 <template>
