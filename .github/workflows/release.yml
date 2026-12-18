@@ -10,7 +10,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [feat/link-benchmark-release, feat/protocol-lab, fix/reliability-review, feat/multi-ip-bonding, ci/node24-actions, feat/bilingual-designer, feat/managed-fallback, feat/material-workspace]
+    branches: [feat/link-benchmark-release, feat/protocol-lab, fix/reliability-review, feat/multi-ip-bonding, ci/node24-actions, feat/bilingual-designer, feat/managed-fallback, feat/material-workspace, feat/restart-pair]
     tags: ['v*']
 permissions:
   contents: read
@@ -40,12 +40,18 @@ jobs:
               page.setDefaultTimeout(9000);
               page.on('pageerror', e=>console.error('UI Error',e));
               let saved, submitted;
+              const restarts=[];
               const nodes=['iran','kharej'].map((kind,i)=>({kind,label:kind,role:kind,ip:'192.0.2.'+(i+1),id:kind,x:200*i-100,y:0,state:'ready'}));
               const data={nodes,links:[],self_role:'none'};
               await page.route('**/api/**',async route=>{
                 const req=route.request(), key=new URL(req.url()).pathname;
                 if(key==='/api/topology' && req.method()==='PUT') saved=req.postDataJSON();
                 if(key==='/api/fleet/links') submitted=req.postDataJSON();
+                if(key==='/api/fleet/restart'){
+                  restarts.push(req.postDataJSON());
+                  const ok=restarts.length===1;
+                  return route.fulfill({status:ok?200:502,json:{error:ok?'':'ری‌استارت کامل نشد',results:[{role:'iran',host:'ir',ok:true},{role:'kharej',host:'de',ok}]}});
+                }
                 const json={'/api/fleet/links':{ids:['sample']},'/api/fleet/apply':{results:[]},'/api/session':{hostname:'test'},'/api/fleet':data,'/api/topology':{topology:data},'/api/tunnels':[],'/api/protocol-probe':{rtt:12,upload:33,download:44}}[key]||{};
                 await route.fulfill({json});
               });
@@ -156,6 +162,28 @@ jobs:
               assert.equal(submitted.links[0].fallback.node,'backup');
               assert.equal(submitted.links[0].ports,'18080:8080');
               console.log('PASS managed review, preserved drafts, mobile and RTL');
+              data.links=[{id:'pair',a:'iran',b:'kharej',kind:'direct',tunnel:'demo',transport:'tls',port:24443,ports:'18080:8080',fallback:{node:'backup',transport:'quic',port:24444}}];
+              await page.keyboard.press('Escape');
+              await page.goto('http://127.0.0.1:49192/?test=pair#/tunnels');
+              await page.locator('.trow .restart-trigger').click();
+              await page.locator('.restart-close').click();
+              assert.equal(restarts.length,0);
+              await page.locator('.trow .restart-trigger').click();
+              await page.locator('.restart-info input').check();
+              await page.locator('.restart-submit').click();
+              await page.locator('.restart-result').nth(1).waitFor();
+              assert.deepEqual(restarts[0],{id:'pair',tunnel:'demo',standby:true});
+              await page.locator('.restart-close').click();
+              await page.locator('.lang-switch').click();
+              await page.goto('http://127.0.0.1:49192/?test=pair#/topology');
+              await page.locator('[data-link="pair"]').dispatchEvent('pointerdown');
+              await page.locator('.restart-trigger').click();
+              await page.locator('.restart-submit').click();
+              await page.locator('.restart-result .warn').waitFor();
+              assert.equal(restarts.length,2);
+              assert.equal(restarts[1].standby,false);
+              assert.equal(await page.locator('.restart-result').count(),2);
+              console.log('PASS pair restart, cancellation, optional standby and partial failure');
             } finally {await browser.close()}
           })().catch(e=>{ console.error(e);process.exit(1) });
           BROWSER

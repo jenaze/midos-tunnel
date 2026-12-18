@@ -1,4 +1,5 @@
 <script setup>
+import RestartTunnel from '../components/RestartTunnel.vue';
 import FallbackFields from '../components/FallbackFields.vue';
 import { bondError, ipv4, pathRows } from '../lib/bond.js';
 import BondFields from '../components/BondFields.vue';
@@ -633,6 +634,7 @@ onBeforeUnmount(() => {
         <div class="actions">
           <button v-if="!selLink.tunnel" class="btn primary" :disabled="linkNotReady.length > 0 || !!bondError(selLink)" @click="runJobs([selLink])"><AppIcon name="play" /> {{ $t('اعمال این کابل') }}</button>
           <button v-if="selLink.tunnel" class="btn primary" @click="editCable = selLink.id"><AppIcon name="edit" /> {{ $t('ویرایش این تانل') }}</button>
+          <RestartTunnel v-if="selLink.tunnel" :key="selLink.id" :cable="selLink.id" @refresh="refresh().catch(()=>{})"/>
           <button v-if="selLink.tunnel" class="btn" @click="runJobs([selLink])"><AppIcon name="redo" /> {{ $t('اعمال دوباره') }}</button>
           <button class="btn danger small" @click="removeSelected"><AppIcon name="trash" /> {{ selLink.tunnel ? $t('حذف کابل و تانل') : $t('حذف کابل') }}</button>
         </div>

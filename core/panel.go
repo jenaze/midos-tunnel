@@ -375,6 +375,7 @@ type panelServer struct {
 	unitDir string
 	sys     *sysSampler
 
+	restartMu sync.Mutex
 	tunnelMu sync.Mutex
 	binaryMu sync.Mutex
 	mu       sync.Mutex
@@ -520,6 +521,7 @@ func (s *panelServer) routes() http.Handler {
 	mux.HandleFunc("POST "+b+"/api/fleet/add", s.authed(s.handleFleetAdd))
 	mux.HandleFunc("POST "+b+"/api/fleet/apply", s.authed(s.handleFleetApply))
 	mux.HandleFunc("POST "+b+"/api/fleet/unlink", s.authed(s.handleFleetUnlink))
+	mux.HandleFunc("POST "+b+"/api/fleet/restart", s.authed(s.handleFleetRestart))
 	mux.HandleFunc("POST "+b+"/api/fleet/edit", s.authed(s.handleFleetEdit))
 	mux.HandleFunc("POST "+b+"/api/fleet/links", s.authed(s.handleFleetLinks))
 	mux.HandleFunc("POST "+b+"/api/fleet/readdress", s.authed(s.handleFleetReaddress))

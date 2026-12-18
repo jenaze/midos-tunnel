@@ -1,0 +1,20 @@
+export default {
+  "ابتدا کابل را اعمال کنید": "Apply the cable first",
+  "دو سمت کابل معتبر نیستند": "Invalid cable endpoints",
+  "مسیر پشتیبان معتبر نیست": "Invalid standby route",
+  "ری‌استارت دیگری در حال اجراست": "A restart is already in progress",
+  "ری‌استارت کامل نشد": "Restart incomplete",
+  "ری‌استارت دو سمت": "Restart both ends",
+  "ری‌استارت محلی": "Restart locally",
+  "پشتیبان": "Standby",
+  "انتخاب کابل": "Select cable",
+  "فقط سرویس تانل روی هر دو سرور دوباره اجرا می‌شود. اتصال‌های فعال قطع می‌شوند. تنظیمات و کلیدها حفظ می‌شوند.": "Restart the tunnel service on both servers? Active connections will drop. Settings and keys will be preserved.",
+  "فقط سرویس روی میزبان پنل دوباره اجرا می‌شود. اتصال‌های فعال قطع می‌شوند.": "Only the service on the panel host will restart. Active connections will drop.",
+  "ری‌استارت هاب کرنلی روی ارتباط همهٔ همتاهای آن اثر می‌گذارد.": "Restarting a kernel hub affects all peers connected to it.",
+  "سرویس پشتیبان هم ری‌استارت شود": "Also restart the standby service",
+  "ری‌استارت شد": "Restarted",
+  "ناموفق": "Failed",
+  "پس از اتصال مجدد، وضعیت حامل‌ها را بررسی کنید.": "Check tunnel health after reconnection.",
+  "در حال ری‌استارت…": "Restarting…",
+  "تأیید ری‌استارت": "Confirm restart"
+};

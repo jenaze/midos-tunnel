@@ -38,13 +38,13 @@ const edited = () => poll.refresh();
       <button class="btn primary" @click="store.newTunnel = true"><AppIcon name="plus" /> {{ $t('تانل جدید') }}</button>
     </PageHead>
     <div class="tunnels">
-      <KernelRow v-if="kernel" :k="kernel" :cable="ownCables.kernel || ''" @edit-cable="editing = $event" />
-      <TunnelRow v-for="t in tunnels" :key="t.id" :t="t" :cable="ownCables[t.id] || ''" @edit-cable="editing = $event" />
+      <KernelRow @refresh="edited" v-if="kernel" :k="kernel" :cable="ownCables.kernel || ''" @edit-cable="editing = $event" />
+      <TunnelRow @refresh="edited" v-for="t in tunnels" :key="t.id" :t="t" :cable="ownCables[t.id] || ''" @edit-cable="editing = $event" />
       <div v-if="loaded && !tunnels.length && !kernel && !cables.length" class="card empty">{{ $t('هنوز تانلی ساخته نشده است.') }}</div>
     </div>
     <template v-if="cables.length">
       <div class="section-title">{{ $t('تانل‌های بین سرورهای دیگر') }}</div>
-      <div class="tunnels"><FleetTunnelRow v-for="c in cables" :key="c.id" :c="c" @edit="editing = $event" /></div>
+      <div class="tunnels"><FleetTunnelRow @refresh="edited" v-for="c in cables" :key="c.id" :c="c" @edit="editing = $event" /></div>
     </template>
     <CableEditWindow v-if="editing" :id="editing" @close="editing = ''" @saved="edited" />
   </div>
