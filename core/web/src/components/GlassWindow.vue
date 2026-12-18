@@ -33,6 +33,7 @@ const viewH = () => (window.visualViewport ? window.visualViewport.height : wind
 const vh = ref(viewH());
 const me = {};
 let drag = null;
+const previousFocus = document.activeElement;
 
 function front() {
   z.value = ++topZ;
@@ -74,6 +75,16 @@ function move(e) {
 function up() { drag = null; dragging.value = false; }
 
 function onKey(e) {
+  if (e.key === 'Tab' && props.modal && stack.at(-1) === me) {
+    const items = [...root.value.querySelectorAll('a[href],button:enabled,input:enabled,textarea:enabled,select:enabled,summary,[tabindex="0"]')]
+      .filter(el=>el.getClientRects().length && !el.closest('[inert]'));
+    if (!items.length) { e.preventDefault(); return; }
+    const idx=items.indexOf(document.activeElement);
+    if (idx<0 || (e.shiftKey ? idx===0 : idx===items.length-1)) {
+      e.preventDefault();
+      (e.shiftKey ? items.at(-1) : items[0]).focus();
+    }
+  }
   if (e.key === 'Escape' && props.closable && stack[stack.length - 1] === me) {
     e.stopPropagation();
     emit('close');
@@ -98,8 +109,10 @@ onMounted(async () => {
   if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize);
   await nextTick();
   center();
+  if (props.modal) root.value?.focus({preventScroll:true});
 });
 onBeforeUnmount(() => {
+  if (props.modal && stack.at(-1)===me) previousFocus?.focus?.({preventScroll:true});
   const i = stack.indexOf(me);
   if (i >= 0) stack.splice(i, 1);
   document.removeEventListener('keydown', onKey);
@@ -112,7 +125,7 @@ onBeforeUnmount(() => {
 <template>
   <Teleport to="body">
     <div v-if="modal" class="win-backdrop" :style="{ zIndex: z - 1 }"></div>
-    <div ref="root" class="win" :class="{ dragging }" role="dialog" :aria-modal="modal"
+    <div ref="root" tabindex="-1" class="win" :class="{ dragging }" role="dialog" :aria-label="title" :aria-modal="modal"
       :style="{ zIndex: z, width: width + 'px', transform: `translate3d(${x}px, ${y}px, 0)` }" @pointerdown="front">
       <div class="win-panel glass" :style="{ maxHeight: panelMax() }">
         <div class="win-head" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="up" @dblclick="center">

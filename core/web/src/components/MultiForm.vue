@@ -1,6 +1,6 @@
 <script setup>
 import FallbackFields from '../components/FallbackFields.vue';
-import { ref, reactive, computed, onMounted } from 'vue';
+import { ref, reactive, computed, watch, onMounted } from 'vue';
 import { api } from '../lib/api.js';
 import { fail, toast } from '../lib/toast.js';
 import { t, fwd } from '../lib/i18n.js';
@@ -15,11 +15,17 @@ import AddServerWindow from './AddServerWindow.vue';
 // Multi-location: one Iran server tunnelled to several Kharej servers at once.
 // Each Kharej server gets a cable of its own with its own forwarded ports; the
 // cables land in the network designer, where they can be edited or removed.
+const props = defineProps({ direction: String });
 const emit = defineEmits(['done', 'cancel']);
 
 const fleet = ref({ self_role: 'none', nodes: [], links: [] });
 const f = reactive({ iran: '', kind: 'direct', reverse: false, transport: 'tls', port: 443, preset: 'balance', carriers: 2, mux_version: 1, mode: 'esp', ports: '', udp_ports: '',
   server_name: '', tls_fragment: false, rotate_sec: 0, decoy: '', camouflage: false, pad: false });
+watch(() => props.direction, value => {
+  if (!value) return;
+  f.kind = value === 'kernel' ? 'kernel' : 'direct';
+  f.reverse = value === 'reverse';
+}, {immediate:true});
 const blank = () => ({ node: '', ports: '', udp: '', port: '' });
 const rows = ref([blank()]);
 const adding = ref(false);
@@ -44,7 +50,7 @@ const iranChoices = computed(() => {
   const self = fleet.value.nodes.find((n) => n.kind === 'self');
   const role = fleet.value.self_role || 'none';
   const selfLinked = fleet.value.links.some((l) => l.a === 'self' || l.b === 'self');
-  if (self && (role === 'iran' || (role === 'none' && !selfLinked))) out.push({ id: 'self', name: t('همین سرور ({name})', { name: self.host || nodeName(self) }) });
+  if (self && (role === 'iran' || (!props.direction && role === 'none' && !selfLinked))) out.push({ id: 'self', name: t('همین سرور ({name})', { name: self.host || nodeName(self) }) });
   for (const n of fleet.value.nodes) if (n.kind === 'iran' && n.state === 'ready') out.push({ id: n.id, name: nodeName(n) + (n.ip ? ' · ' + n.ip : '') });
   return out;
 });
@@ -157,6 +163,20 @@ async function submit() {
   toast(ok ? t('تانل‌ها روی همهٔ سرورها ساخته شدند') : t('بعضی تانل‌ها ساخته نشدند؛ خروجی را ببینید'), ok ? 'ok' : 'err');
   await load();
 }
+const review = computed(() => {
+  const name = id => [nodeName(byId(id)),byId(id).ip].filter(Boolean).join(' · ');
+  const info = [[t('سرور ایران'),name(f.iran)]];
+  rows.value.forEach((r,i) => {
+    if (!r.node) return;
+    const port = perRowPort.value ? carrierPort(r,i) : f.port;
+    info.push([t('سرور خارج'),name(r.node)], [t('ترنسپورت'),kernel.value ? f.mode : f.transport + (f.transport === 'icmp' ? '' : ' · '+port)]);
+    if (r.ports) info.push(['TCP',r.ports]);
+    if (r.udp) info.push(['UDP',r.udp]);
+    if (!kernel.value && r.fallback) info.push([t('فالبک خودکار'),name(r.fallback.node || r.node)+' · '+r.fallback.transport+' · '+r.fallback.port]);
+  });
+  return info;
+});
+defineExpose({submit, review, busy, finished, check});
 </script>
 
 <template>
@@ -171,7 +191,7 @@ async function submit() {
           </select>
         </FormField>
         <p v-if="!iranChoices.length" class="hint warn">{{ $t('هیچ سرور ایرانی آماده نیست؛ اول در صفحهٔ سرورها یک سرور ایران اضافه کنید.') }}</p>
-        <CableFields :l="f" :with-ports="false" />
+        <CableFields :fixed-kind="!!direction" :l="f" :with-ports="false" />
         <p class="hint">{{ $t('هر سرور خارج پورت‌های خودش را دارد؛ کاربر با پورتی که وصل می‌شود لوکیشن را انتخاب می‌کند.') }}</p>
         <div v-if="existing.length" class="mexist">
           <div class="section-title">{{ $t('تانل‌های فعلی این سرور ایران') }}</div>

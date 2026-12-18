@@ -1,6 +1,6 @@
 <script setup>
 import BondFields from './BondFields.vue';
-import { ref, reactive, computed, onMounted } from 'vue';
+import { ref, reactive, computed, watch, onMounted } from 'vue';
 import { api } from '../lib/api.js';
 import { fail, toast } from '../lib/toast.js';
 import { randomKey, split } from '../lib/format.js';
@@ -15,8 +15,8 @@ import { t } from '../lib/i18n.js';
 
 // Create / edit form. Which fields show depends on two choices: which side
 // this server is (Iran or abroad) and which side opens the connections.
-const props = defineProps({ id: { type: String, default: '' }, kind: { type: String, default: '' } });
-const emit = defineEmits(['done', 'cancel']);
+const props = defineProps({ direction: String, id: { type: String, default: '' }, kind: { type: String, default: '' } });
+const emit = defineEmits(['done', 'cancel', 'review']);
 const editing = computed(() => !!props.id);
 const loading = ref(editing.value);
 const saving = ref(false);
@@ -30,6 +30,8 @@ const f = reactive({
   tlsFrag: false, shape: false, rotate: 0, mux: 1, camo: false, pad: false,
 });
 if (props.kind === 'kernel') f.direction = 'kernel';
+watch(() => props.direction, v => { if (v) f.direction = v; }, {immediate:true});
+const kernelRef = ref();
 const endpoints = ref([{ transport: 'tls', server: '' }]);
 // a kernel tunnel (ESP / MOI) and a multi-location tunnel (one Iran server to
 // several Kharej servers) are built by forms of their own, so they are offered
@@ -153,21 +155,36 @@ onMounted(async () => {
   catch (e) { fail(e); emit('cancel'); }
   loading.value = false;
 });
+const review = computed(() => {
+  const info = [[t('نقش سرور میزبان پنل'), f.mode === 'client' ? t('ایران (کاربران)') : t('خارج (سرویس‌ها)')]];
+  if (isKernel.value) info.push(...(kernelRef.value?.review || []));
+  else info.push([t('نام تانل'), f.name], [t('ترنسپورت'), dials.value
+    ? endpoints.value.map(e=>e.transport+' · '+e.server).join(' / ')
+    : listeners.value.filter(l=>l.on).map(l=>l.tr+' · '+l.port).join(' / ')]);
+  info.push(['TCP',f.ports || (isKernel.value ? t('همهٔ پورت‌ها') : '—')],['UDP',f.udp || '—']);
+  return info;
+});
+function check() {
+  if (!isKernel.value && dials.value && endpoints.value.some(e=>!e.server.trim())) return t('آدرس مسیر اتصال را وارد کنید.');
+  if (!isKernel.value && !dials.value && !listeners.value.some(l=>l.on)) return t('یک پورت شنود فعال کنید.');
+  return '';
+}
+defineExpose({review, check, busy: computed(()=>saving.value || kernelRef.value?.busy), submit:()=> isKernel.value ? kernelRef.value.submit() : submit()});
 </script>
 
 <template>
   <div v-if="loading" class="empty"><span class="spin"></span></div>
-  <form v-else class="tform" @submit.prevent="submit">
+  <form v-else class="tform" @submit.prevent="direction ? emit('review') : submit()">
     <div :class="isKernel || isMulti ? 'kcore' : 'grid-2'">
       <div class="card">
         <div class="card-head"><h3><AppIcon name="tunnel" /> {{ $t('پایه') }}</h3><span class="tag">CORE</span></div>
         <FormField v-if="!editing && !isKernel && !isMulti" :label="$t('نام تانل')" :hint="$t('حروف انگلیسی، عدد، - و _')">
           <input v-model="f.name" type="text" dir="ltr" placeholder="uk-1" required />
         </FormField>
-        <FormField v-if="!isMulti" :label="$t('این سرور کجاست؟')" :hint="f.mode === 'client' ? $t('این سرور در ایران است: کاربران به پورت‌های آن وصل می‌شوند.') : $t('این سرور خارج است: سرویس‌ها (xray) روی آن اجرا می‌شوند.')">
+        <FormField v-if="!isMulti" :label="$t('نقش سرور میزبان پنل')" :hint="f.mode === 'client' ? $t('این سرور در ایران است: کاربران به پورت‌های آن وصل می‌شوند.') : $t('این سرور خارج است: سرویس‌ها (xray) روی آن اجرا می‌شوند.')">
           <SegControl v-model="f.mode" :options="[['client', $t('ایران (کاربران)')], ['server', $t('خارج (سرویس‌ها)')]]" />
         </FormField>
-        <FormField :label="$t('نوع تانل')" :hint="$t(DIR_HELP[f.direction])">
+        <FormField v-if="!direction" :label="$t('نوع تانل')" :hint="$t(DIR_HELP[f.direction])">
           <SegControl v-model="f.direction" :options="DIRECTIONS" />
         </FormField>
         <p v-if="isKernel" class="hint warn">{{ $t(DETECTABLE_HELP) }}</p>
@@ -216,7 +233,7 @@ onMounted(async () => {
       </div>
     </div>
 
-    <KernelForm v-if="isKernel" :role="f.mode === 'client' ? 'IRAN' : 'KHAREJ'" :self-host="selfHost" :ports="f.ports" :udp-ports="f.udp"
+    <KernelForm ref="kernelRef" v-if="isKernel" :role="f.mode === 'client' ? 'IRAN' : 'KHAREJ'" :self-host="selfHost" :ports="f.ports" :udp-ports="f.udp"
       @done="emit('done', '', 'kernel')" @cancel="emit('cancel')" />
     <MultiForm v-else-if="isMulti" @done="(n, kind) => emit('done', n, kind)" @cancel="emit('cancel')" />
 

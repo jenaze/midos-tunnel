@@ -10,7 +10,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [feat/link-benchmark-release, feat/protocol-lab, fix/reliability-review, feat/multi-ip-bonding, ci/node24-actions, feat/bilingual-designer, feat/managed-fallback]
+    branches: [feat/link-benchmark-release, feat/protocol-lab, fix/reliability-review, feat/multi-ip-bonding, ci/node24-actions, feat/bilingual-designer, feat/managed-fallback, feat/material-workspace]
     tags: ['v*']
 permissions:
   contents: read
@@ -79,12 +79,53 @@ jobs:
               console.log('PASS English and Persian report');
               nodes.push({...nodes[1],id:'backup',label:'Backup',ip:'192.0.2.3'});
               await page.goto('http://127.0.0.1:49192/#/new');
-              await page.getByText('Multi-location',{exact:true}).first().click();
+              const next=page.locator('.builder-next'), back=page.locator('.builder-back');
+              const rail=page.locator('.progress-track');
+              await rail.waitFor();
+              const rect=await rail.boundingBox();
+              for(const i of [1,2,0]){
+                await page.locator('.methods button').nth(i).click();
+                assert.deepEqual(await rail.boundingBox(),rect);
+              }
+              await next.click();
               await page.locator('.mpeer select').first().selectOption('kharej');
               await page.locator('.mpeer .fb-toggle').check();
               await page.locator('.mpeer .fb select').first().selectOption('backup');
               assert.equal(await page.locator('.mpeer .fb-port').inputValue(),'24444');
               console.log('PASS alternate server in Multi-location');
+              await page.locator('.mpeer input[placeholder="37825, 62623"]').fill('18080:8080');
+              await back.click();
+              await page.locator('.methods button').nth(1).click();
+              await next.click();
+              assert.equal(await page.locator('.mpeer .fb select').first().inputValue(),'backup');
+              await next.click();
+              await page.locator('.review').waitFor();
+              assert.match(await page.locator('.review').innerText(),/18080:8080/);
+              await back.click();
+              await back.click();
+              await page.locator('.choice-grid').first().locator('button').last().click();
+              await next.click();
+              await page.locator('input[placeholder="uk-1"]').fill('draft');
+              await back.click();
+              await page.locator('.methods button').nth(2).click();
+              await next.click();
+              await page.locator('.kform').waitFor();
+              await back.click();
+              await page.locator('.methods button').first().click();
+              await next.click();
+              assert.equal(await page.locator('input[placeholder="uk-1"]').inputValue(),'draft');
+              await page.setViewportSize({width:390,height:844});
+              await back.click();
+              assert(await page.locator('.builder-scroll').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+              await page.keyboard.press('Escape');
+              await page.locator('.work-head .mobile-menu').click();
+              await page.locator('#workspace-menu nav a').first().waitFor();
+              await page.keyboard.press('Escape');
+              await page.locator('.lang-switch').click();
+              await page.locator('.work-head .mobile-menu').click();
+              await page.locator('.quick-create').click();
+              await page.getByText('تانل کجا ساخته شود؟').waitFor();
+              console.log('PASS managed review, preserved drafts, mobile and RTL');
             } finally {await browser.close()}
           })().catch(e=>{ console.error(e);process.exit(1) });
           BROWSER
