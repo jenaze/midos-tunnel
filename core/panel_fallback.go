@@ -6,7 +6,7 @@ import (
 )
 
 type fallbackRoute struct {
-	Node string `json:"node,omitempty"` // empty means the original service host
+	Node string `json:"node"` // empty means the original service host
 	Transport string `json:"transport"`
 	Port int `json:"port"`
 }

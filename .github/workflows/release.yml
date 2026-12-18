@@ -77,6 +77,14 @@ jobs:
               assert(!/[؀-ۿ]/.test(await page.locator('.lab').innerText()));
               assert.equal(await page.locator('.lab tbody tr').count(),15);
               console.log('PASS English and Persian report');
+              nodes.push({...nodes[1],id:'backup',label:'Backup',ip:'192.0.2.3'});
+              await page.goto('http://127.0.0.1:49192/#/new');
+              await page.getByText('Multi-location',{exact:true}).first().click();
+              await page.locator('.mpeer select').first().selectOption('kharej');
+              await page.locator('.mpeer .fb-toggle').check();
+              await page.locator('.mpeer .fb select').first().selectOption('backup');
+              assert.equal(await page.locator('.mpeer .fb-port').inputValue(),'24444');
+              console.log('PASS alternate server in Multi-location');
             } finally {await browser.close()}
           })().catch(e=>{ console.error(e);process.exit(1) });
           BROWSER

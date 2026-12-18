@@ -1,4 +1,5 @@
 <script setup>
+import FallbackFields from '../components/FallbackFields.vue';
 import { ref, reactive, computed, onMounted } from 'vue';
 import { api } from '../lib/api.js';
 import { fail, toast } from '../lib/toast.js';
@@ -128,7 +129,7 @@ async function submit() {
   const links = list.map(({ r, i }) => ({
     a: f.iran, b: r.node, kind: f.kind, reverse: f.reverse, transport: f.transport, mode: f.mode,
     port: perRowPort.value ? carrierPort(r, i) : Number(f.port) || 0, preset: f.preset, carriers: Number(f.carriers) || 0, mux_version: Number(f.mux_version) || 1,
-    ports: r.ports, udp_ports: r.udp,
+    ports: r.ports, udp_ports: r.udp, fallback: kernel.value ? undefined : r.fallback,
     server_name: f.server_name, tls_fragment: f.tls_fragment, rotate_sec: Number(f.rotate_sec) || 0, decoy: f.decoy, camouflage: f.camouflage, pad: f.pad,
   }));
   busy.value = true;
@@ -188,13 +189,14 @@ async function submit() {
           <div class="mpeer-head"><b>{{ r.node ? nodeName(byId(r.node)) : $t('لوکیشن {n}', { n: fa(i + 1) }) }}</b>
             <button v-if="rows.length > 1" type="button" class="btn small danger icon-only" :title="$t('حذف')" :disabled="busy || finished" @click="rows.splice(i, 1)"><AppIcon name="trash" /></button></div>
           <FormField :label="$t('سرور خارج')">
-            <select v-model="r.node" :disabled="busy || finished">
+            <select v-model="r.node" @change="r.fallback && (r.fallback.node='')" :disabled="busy || finished">
               <option value="" disabled>{{ $t('انتخاب کنید') }}</option>
               <option v-for="n in kharejs" :key="n.id" :value="n.id" :disabled="takenElsewhere(n.id, i) || (!finished && hasCable(n.id))">
                 {{ nodeName(n) }}{{ n.ip ? ' · ' + n.ip : '' }}{{ !finished && hasCable(n.id) ? ' — ' + $t('از قبل کابل دارد') : '' }}
               </option>
             </select>
           </FormField>
+          <FallbackFields v-if="!kernel && r.node" :item="r" :nodes="kharejs.filter(n=>n.id!==r.node)" :offset="i" :disabled="busy || finished" />
           <div class="row">
             <FormField :label="$t('پورت‌های TCP این لوکیشن')"><input v-model="r.ports" type="text" dir="ltr" placeholder="37825, 62623" :disabled="busy || finished" /></FormField>
             <FormField :label="$t('پورت‌های UDP این لوکیشن')"><input v-model="r.udp" type="text" dir="ltr" placeholder="51820" :disabled="busy || finished" /></FormField>
