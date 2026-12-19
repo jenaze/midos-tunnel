@@ -91,6 +91,7 @@ type portDoc struct {
 }
 
 type statsDoc struct {
+	OnBackup    bool         `json:"on_backup,omitempty"`
 	Name        string       `json:"name"`
 	Version     string       `json:"version"`
 	Mode        string       `json:"mode"`
@@ -159,7 +160,11 @@ func serveStats(cfg *Config, pools ...*carrierPool) {
 	}
 	mux.HandleFunc("/stats", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(stats.snapshot(cfg))
+		d := stats.snapshot(cfg)
+		if len(pools) > 0 {
+			d.OnBackup = pools[0].onBackup.Load()
+		}
+		_ = json.NewEncoder(w).Encode(d)
 	})
 	srv := &http.Server{Addr: cfg.StatsListen, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	if len(pools) > 0 {

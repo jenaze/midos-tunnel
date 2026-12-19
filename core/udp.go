@@ -27,8 +27,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/xtaci/smux"
 )
 
 const (
@@ -91,18 +89,18 @@ func readFrame(r io.Reader, buf []byte) (int, error) {
 const udpQueue = 256
 
 type udpFlow struct {
-	out  chan []byte
+	out    chan *[]byte
 	queued atomic.Int64
 	last atomic.Int64 // unix nanoseconds of the last datagram either way
 
 	closeOnce sync.Once
 	done      chan struct{}
 	mu        sync.Mutex
-	st        *smux.Stream // nil until the stream is open
+	st        net.Conn // nil until the stream is open
 }
 
 func newUDPFlow() *udpFlow {
-	f := &udpFlow{out: make(chan []byte, udpQueue), done: make(chan struct{})}
+	f := &udpFlow{out: make(chan *[]byte, udpQueue), done: make(chan struct{})}
 	f.touch()
 	return f
 }
@@ -110,18 +108,35 @@ func newUDPFlow() *udpFlow {
 // Limit retained payload even for nearly 64 KiB datagrams. Each flow has one producer.
 const udpQueueBytes = 512 << 10
 
+// Reuse typical network-sized buffers. Do not retain oversized datagrams.
+var udpBuffers = sync.Pool{New: func() any { b := make([]byte, 1536); return &b }}
+
+func releaseUDP(p *[]byte) {
+	if cap(*p) == 1536 {
+		udpBuffers.Put(p)
+	}
+}
+
 func (f *udpFlow) enqueue(data []byte) bool {
 	size := int64(len(data))
 	if len(f.out) == cap(f.out) || f.queued.Load()+size > udpQueueBytes {
 		return false
 	}
-	p := make([]byte, len(data))
-	copy(p, data)
+	var p *[]byte
+	if len(data) <= 1536 {
+		p = udpBuffers.Get().(*[]byte)
+		*p = (*p)[:len(data)]
+	} else {
+		b := make([]byte, len(data))
+		p = &b
+	}
+	copy(*p, data)
 	f.queued.Add(size)
 	select {
 	case f.out <- p:
 		return true
 	case <-f.done:
+		releaseUDP(p)
 		f.queued.Add(-size)
 		return false
 	}
@@ -193,17 +208,32 @@ func (f *udpFlow) run(pool *carrierPool, m portMap, pc *net.UDPConn, addr netip.
 		case <-f.done:
 			return
 		case p := <-f.out:
-			f.queued.Add(-int64(len(p)))
+			size := len(*p)
+			f.queued.Add(-int64(size))
 			_ = st.SetWriteDeadline(time.Now().Add(udpIdle))
-			if writeFrame(st, p) != nil {
+			err := writeFrame(st, *p)
+			releaseUDP(p)
+			if err != nil {
+				ctr.dropped.Add(1)
 				return
 			}
-			ctr.up.Add(uint64(len(p)))
+			ctr.up.Add(uint64(size))
 		}
 	}
 }
 
+// Bound per-listener sockets and goroutines. The cap targets
+// roughly one eighth of physical memory, subject to floor and cap, for the 64 KiB receive buffers.
+var maxUDPFlows = sync.OnceValue(func() int {
+	total, _ := readMem()
+	if total == 0 {
+		return 2048
+	}
+	return int(min(max(total/(8*65536), 256), 16384))
+})
+
 func serveUDPPort(pool *carrierPool, m portMap, pc *net.UDPConn) error {
+	flowLimit := maxUDPFlows()
 	defer pc.Close()
 
 	var mu sync.Mutex
@@ -216,6 +246,11 @@ func serveUDPPort(pool *carrierPool, m portMap, pc *net.UDPConn) error {
 		}
 		mu.Unlock()
 		f.close()
+		// The map no longer accepts new datagrams for this flow.
+		ctr.dropped.Add(uint64(len(f.out)))
+		for len(f.out) > 0 {
+			releaseUDP(<-f.out)
+		}
 	}
 
 	// Idle flows are closed so a client that went away does not hold a stream
@@ -263,6 +298,11 @@ func serveUDPPort(pool *carrierPool, m portMap, pc *net.UDPConn) error {
 		mu.Lock()
 		f := flows[key]
 		if f == nil {
+			if len(flows) >= flowLimit {
+				mu.Unlock()
+				ctr.dropped.Add(1)
+				continue
+			}
 			f = newUDPFlow()
 			flows[key] = f
 			go func(key netip.AddrPort, f *udpFlow) {
@@ -271,8 +311,9 @@ func serveUDPPort(pool *carrierPool, m portMap, pc *net.UDPConn) error {
 			}(key, f)
 		}
 		f.touch()
+		ok := f.enqueue(buf[:n])
 		mu.Unlock()
-		if !f.enqueue(buf[:n]) {
+		if !ok {
 			ctr.dropped.Add(1)
 		}
 	}
@@ -282,7 +323,7 @@ func serveUDPPort(pool *carrierPool, m portMap, pc *net.UDPConn) error {
 // server side (abroad): one UDP socket to the local service per stream
 // ---------------------------------------------------------------------------
 
-func handleUDPStream(target string, st *smux.Stream, port uint16) {
+func handleUDPStream(target string, st net.Conn, port uint16) {
 	conn, err := net.Dial("udp", target)
 	if err != nil {
 		log.Printf("dial udp %s: %v", target, err)

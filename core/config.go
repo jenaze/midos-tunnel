@@ -29,6 +29,8 @@ type Config struct {
 	// reverse: the server opens the carriers towards the client
 	Reverse bool `json:"reverse"`
 
+	FailoverRTT int `json:"failover_rtt_ms,omitempty"`
+
 	// speed preset: balance (default), turbo, aggressive or throughput. It sets
 	// the multiplexer's buffer sizes, a default carrier count and how hard KCP
 	// pushes - larger presets trade memory and bandwidth for throughput.
@@ -87,8 +89,10 @@ type Config struct {
 
 	// kcp forward error correction: parity shards rebuild lost packets without
 	// waiting a round trip for a retransmission
-	KCPDataShards   int `json:"kcp_data_shards"`
-	KCPParityShards int `json:"kcp_parity_shards"`
+	KCPControl      bool `json:"kcp_control,omitempty"`
+	KCPMTU          int  `json:"kcp_mtu,omitempty"`
+	KCPDataShards   int  `json:"kcp_data_shards"`
+	KCPParityShards int  `json:"kcp_parity_shards"`
 
 	// shared: which ports are relayed, "localPort:remotePort" or just "port"
 	Ports []string `json:"ports"`
@@ -338,6 +342,9 @@ func loadConfig(path string) (*Config, error) {
 
 // normalize validates the configuration and fills in defaults.
 func (c *Config) normalize() error {
+	if c.FailoverRTT < 0 || c.FailoverRTT > 60000 {
+		return errors.New("invalid failover RTT")
+	}
 	if b := c.Standby; b != nil {
 		if c.Mode != "client" || b.Mode != "client" || b.Standby != nil || b.Reverse != c.Reverse || b.BondMode != "" || b.PSK == c.PSK {
 			return errors.New("invalid standby carrier configuration")
@@ -367,6 +374,9 @@ func (c *Config) normalize() error {
 	}
 	if c.Carriers < 1 {
 		c.Carriers = c.tune().carriers
+	}
+	if c.KCPMTU != 0 && (c.KCPMTU < 576 || c.KCPMTU > 1400) {
+		return errors.New("KCP MTU must be 576..1400 or 0")
 	}
 	if c.KCPDataShards == 0 && c.KCPParityShards == 0 {
 		c.KCPDataShards, c.KCPParityShards = 10, 3

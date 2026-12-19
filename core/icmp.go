@@ -56,8 +56,7 @@ func openRawICMP(bind string) (net.PacketConn, error) {
 		return nil, err
 	}
 	if ip, ok := c.(*net.IPConn); ok {
-		_ = ip.SetReadBuffer(4 << 20)
-		_ = ip.SetWriteBuffer(4 << 20)
+		tuneDatagramBuffers(ip)
 	}
 	return c, nil
 }

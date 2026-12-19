@@ -176,15 +176,20 @@ func remoteBenchmark(ex hostExec, host string, ports []int) (pingResult, []bench
 	return parsePing(host, []byte(out)), probes, nil
 }
 
-// recommendProbe names the port that answered with the lowest average latency,
-// which is the one a TCP-framed transport should ride on.
+// Prefer reliable TCP connects before comparing successful handshake times.
 func recommendProbe(ps []benchProbe) map[string]any {
+	less := func(i, j int) bool {
+		if ps[i].LossPct != ps[j].LossPct {
+			return ps[i].LossPct < ps[j].LossPct
+		}
+		return ps[i].AvgMs < ps[j].AvgMs
+	}
 	best := -1
 	for i, p := range ps {
 		if !p.Reachable {
 			continue
 		}
-		if best < 0 || p.AvgMs < ps[best].AvgMs {
+		if best < 0 || less(i, best) {
 			best = i
 		}
 	}
@@ -198,7 +203,7 @@ func recommendProbe(ps []benchProbe) map[string]any {
 			order = append(order, i)
 		}
 	}
-	sort.SliceStable(order, func(a, b int) bool { return ps[order[a]].AvgMs < ps[order[b]].AvgMs })
+	sort.SliceStable(order, func(a, b int) bool { return less(order[a], order[b]) })
 	return map[string]any{
 		"ok":        true,
 		"port":      ps[best].Port,

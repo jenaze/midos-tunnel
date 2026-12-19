@@ -28,6 +28,9 @@ function toggle(e) {
       <FormField :label="$t('پورت پشتیبان')">
         <input class="fb-port" type="number" dir="ltr" min="1" max="65535" required :value="item.fallback.port" @input="item.fallback.port = Number($event.target.value); emit('change')" />
       </FormField>
+      <FormField :label="$t('آستانهٔ پینگ مسیر اصلی (ms)')" :hint="$t('صفر یعنی فقط هنگام قطع. پس از سه نمونهٔ نامطلوب، اگر پشتیبان حداقل ۲۰٪ سریع‌تر باشد اتصال‌های جدید به آن می‌روند.')">
+        <input type="number" dir="ltr" min="0" max="60000" :value="item.fallback.rtt_ms || 0" @input="item.fallback.rtt_ms=Number($event.target.value); emit('change')" />
+      </FormField>
       <p class="hint">{{ $t('در صورت قطع حامل‌های اصلی، اتصال‌های جدید به مسیر آمادهٔ پشتیبان می‌روند. پس از بازیابی، مسیر اصلی اولویت دارد. سرویس و پورت مقصد باید در هر دو سرور یکسان باشند.') }}</p>
     </template>
   </fieldset>

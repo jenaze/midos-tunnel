@@ -383,7 +383,7 @@ Test protocols on a draft opens the pair in Route test. Test cable paths on an a
 
 ### Mode and status
 
-Balance distributes new TCP connections in rotation. Start here for multiple users. Experimental Stripe splits one connection. A slow or lost path can slow or break the entire stream. Bonding does not cover ICMP, kernel tunnels or splitting a UDP flow.
+Balance assigns new TCP connections using active stream count, smoothed RTT, RTT variation and recent retransmission or loss counters when available. Start here for multiple users. Experimental Stripe splits one connection. A slow or lost path can slow or break the entire stream. Bonding does not cover ICMP, kernel tunnels or splitting a UDP flow.
 
 Enable Separate paths on map. Select a row to highlight its line. Green indicates both ends reported, amber one end, red missing path and gray unavailable telemetry. Carrier RTT differs from application latency. Multiple addresses can share the same capacity.
 
@@ -490,17 +490,17 @@ In Kernel tunnel inspect role, mode, distribution, profile, limits, original IP,
 
    **Select protocols and volume** · Check source and destination and replace occupied test ports. The start button runs protocols in sequence.
 
-The relative score weights median latency across 9 samples at 40% and download and upload at 30% each, normalized to the best values. Failed rows are excluded. Compare scores only within the same set. A single success is insufficient to rank alternatives.
+Choose one or four parallel streams on a single carrier. The selected volume is divided between them. The protocol score weights median idle RTT over 20 echoes at 20%, loaded P95 RTT at 15% per direction, mean absolute successive RTT difference at 10% and throughput at 20% per direction. The jitter ratio uses a 1 ms offset. Small sample counts in parentheses warrant a larger test. Failed rows are excluded. Compare scores only within the same set. A single success is insufficient to rank alternatives.
 
 ### Compare live tunnels
 
 Select a client tunnel with statistics enabled or a managed cable. Sizes 8, 64 and 256 MiB are per direction. Two paths and one combined test at 64 transfer 384 MiB of sample data. Upload goes from client to server and download goes the other way.
 
-Single paths run first, followed by one striped stream. This leaves service mode unchanged. For example, 600 Mbps on the best path and 900 combined means 1.5× download. Check again at peak time and with actual concurrent connections.
+Paths run individually. Only Stripe adds a combined stream. This separate live test scores nine idle echoes at 40% and throughput at 30% per direction. This leaves service mode unchanged. For example, 600 Mbps on the best path and 900 combined means 1.5× download. Check again at peak time and with actual concurrent connections.
 
 ### TCP reachability
 
-In the lower section select a host or tunnel, test source, ports and TCP, TLS, WS, Stealth or gRPC. This checks connection timing. It does not measure download throughput or UDP availability.
+In the lower section select a host or tunnel, test source, ports and TCP, TLS, WS, Stealth, SSH or gRPC. Ports are ranked by failed connects across five attempts, then mean handshake time. A refused connection counts as a failure even on a lossless network. It does not measure download throughput or UDP availability.
 
 <a id="dashboard"></a>
 

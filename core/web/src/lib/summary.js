@@ -14,7 +14,8 @@ export function summary(t) {
   else if (dials && c.server) transport = trName(c.transport || 'tls');
   else if (!dials) transport = LISTENERS.filter(([key]) => c[key]).map(([, tr]) => trName(tr)).join(' / ') || '—';
   const carriers = s ? s.carriers.length : null;
-  const rtts = s ? s.carriers.filter((x) => x.measured).map((x) => x.rtt_ms) : [];
+  const backup = s?.carriers.some(x=>x.standby) && (s.on_backup || s.carriers.every(x=>x.standby));
+  const rtts = s ? s.carriers.filter((x) => x.measured && x.rtt_ms>0 && !!x.standby===!!backup).map((x) => x.rtt_ms) : [];
   const rtt = rtts.length ? rtts.reduce((a, b) => a + b, 0) / rtts.length : null;
   let up = 0, down = 0;
   if (s) for (const p of s.ports) { up += p.bytes_up; down += p.bytes_down; }

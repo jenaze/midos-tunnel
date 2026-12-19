@@ -5,8 +5,6 @@ import (
 	"log"
 	"net"
 	"time"
-
-	"github.com/xtaci/smux"
 )
 
 // Capture notifications before trying either pool, so connection setup cannot
@@ -17,7 +15,7 @@ func (p *carrierPool) signal() <-chan struct{} {
 	return p.ready
 }
 
-func (p *carrierPool) immediate() *smux.Stream {
+func (p *carrierPool) immediate() net.Conn {
 	if !p.cfg.dials() {
 		st, _ := p.acceptedUntil(time.Time{})
 		return st
@@ -26,12 +24,22 @@ func (p *carrierPool) immediate() *smux.Stream {
 }
 
 // Keep both paths warm. Only new streams change route; never replay bytes.
-func (p *carrierPool) preferredStream() (*smux.Stream, error) {
+func (p *carrierPool) preferredStream() (net.Conn, error) {
 	var timer *time.Timer
 	for {
 		a, b := p.signal(), p.standby.signal()
+		if p.preferBackup.Load() {
+			if st := p.standby.immediate(); st != nil {
+				if !p.onBackup.Swap(true) {
+					log.Print("primary RTT degraded, routing new streams to standby")
+				}
+				return st, nil
+			}
+		}
 		if st := p.immediate(); st != nil {
-			if p.onBackup.Swap(false) { log.Print("primary carrier available again") }
+			if p.onBackup.Swap(false) {
+				log.Print("primary carrier available again")
+			}
 			return st, nil
 		}
 		if st := p.standby.immediate(); st != nil {

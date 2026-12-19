@@ -37,7 +37,7 @@ onMounted(async () => {
     ends.value = nodeName(ir) + ' ' + fwd() + ' ' + nodeName(kh);
     backups.value = f.nodes.filter(n=>n.kind==='kharej' && n.state==='ready' && ![x.a,x.b].includes(n.id));
     Object.assign(l, { fallback:x.fallback && {node:'',...x.fallback}, kind: x.kind, ports: x.ports || '', udp_ports: x.udp_ports || '', reverse: !!x.reverse, mode: x.mode || 'esp',
-      transport: x.transport || 'tls', port: x.port || '', preset: x.preset || 'balance', bond_mode: x.bond_mode || "", bond_paths: (x.bond_paths || []).map(p=>({...p})), carriers: x.carriers || 2, mux_version: x.mux_version || 1,
+      kcp_control: !!x.kcp_control, kcp_mtu: x.kcp_mtu || 0, transport: x.transport || 'tls', port: x.port || '', preset: x.preset || 'balance', bond_mode: x.bond_mode || "", bond_paths: (x.bond_paths || []).map(p=>({...p})), carriers: x.carriers || 2, mux_version: x.mux_version || 1,
       server_name: x.server_name || '', tls_fragment: !!x.tls_fragment, rotate_sec: x.rotate_sec || 0, decoy: x.decoy || '', camouflage: !!x.camouflage, pad: !!x.pad });
     was = cableType(x);
     loaded.value = true;

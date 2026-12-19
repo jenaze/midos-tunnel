@@ -31,6 +31,6 @@ export function pathRows(l, nodes) {
     const status = !l.tunnel ? 'draft' : !reports.length ? 'unknown' :
       !readings.length ? 'down' : readings.length === 2 ? 'up' : 'partial';
     const times = readings.filter(v => v > 0);
-    return { ...p, id, status, rtt: times.length ? Math.min(...times) : null };
+    return { ...p, id, status, rtt: times.length ? times.reduce((a,b)=>a+b,0)/times.length : null };
   });
 }

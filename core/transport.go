@@ -38,6 +38,7 @@ const dialTimeout = 15 * time.Second
 
 // linkInfo is what a transport can tell about the path under one carrier.
 type linkInfo struct {
+	Sent    uint64  `json:"packets_sent,omitempty"`
 	RTTms   float64 `json:"rtt_ms"`
 	RTTVar  float64 `json:"rtt_var_ms"`
 	Retrans uint64  `json:"retrans"`
@@ -109,6 +110,7 @@ func dialCarrier(cfg *Config, ep Endpoint) (*carrier, error) {
 		if err != nil {
 			return nil, err
 		}
+		tuneDatagramBuffers(s)
 		tuneKCP(cfg, s)
 		c.Conn, c.probe = s, kcpProbe(s)
 		if pc != nil { c.Conn = &icmpSession{UDPSession:s,pc:pc} }
@@ -338,8 +340,7 @@ func listenCarriers(cfg *Config, accept func(*carrier)) error {
 			return err
 		}
 		defer ln.Close()
-		_ = ln.SetReadBuffer(4 << 20)
-		_ = ln.SetWriteBuffer(4 << 20)
+		tuneDatagramBuffers(ln)
 		log.Printf("kcp carriers on %s (fec %d+%d)", bind, cfg.KCPDataShards, cfg.KCPParityShards)
 		start("kcp", func() error {
 			for {
@@ -461,7 +462,7 @@ func listenCarriers(cfg *Config, accept func(*carrier)) error {
 			return err
 		}
 		tc = tc.Clone()
-		tc.NextProtos = []string{"h3"}
+		tc.NextProtos = []string{nativeALPN, "h3"}
 		tc.MinVersion = tls.VersionTLS13
 		ln, err := quic.ListenAddr(bind, tc, quicConfig())
 		if err != nil {
@@ -529,22 +530,37 @@ func kcpBlock(psk string) kcp.BlockCrypt {
 func tuneKCP(cfg *Config, s *kcp.UDPSession, override ...int) {
 	s.SetStreamMode(true)
 	s.SetWriteDelay(false)
-	// fast mode: 20 ms internal clock, fast resend after 2 duplicate ACKs, no
-	// congestion window backing off on random loss - loss on these routes is
-	// mostly policing and noise, not a full queue
+	// Keep legacy behavior for existing tunnels. Congestion control is opt-in.
 	t := cfg.tune()
-	s.SetNoDelay(1, 20, t.kcpResend, 1)
+	nc := 1
+	if cfg.KCPControl {
+		nc = 0
+	}
+	s.SetNoDelay(1, 20, t.kcpResend, nc)
 	s.SetWindowSize(t.kcpWindow, t.kcpWindow)
-	mtu := 1350
+	mtu := cfg.KCPMTU
+	if mtu == 0 {
+		mtu = 1350
+	}
 	if len(override) > 0 {
-		mtu = override[0]
+		mtu = min(mtu, override[0])
 	}
 	if !s.SetMtu(mtu) {
 		log.Printf("KCP rejected MTU %d", mtu)
 	}
 	s.SetACKNoDelay(true)
-	_ = s.SetReadBuffer(4 << 20)
-	_ = s.SetWriteBuffer(4 << 20)
+}
+
+func tuneDatagramBuffers(s interface {
+	SetReadBuffer(int) error
+	SetWriteBuffer(int) error
+}) {
+	if err := s.SetReadBuffer(4 << 20); err != nil {
+		log.Printf("datagram read buffer: %v", err)
+	}
+	if err := s.SetWriteBuffer(4 << 20); err != nil {
+		log.Printf("datagram write buffer: %v", err)
+	}
 }
 
 func kcpProbe(s *kcp.UDPSession) func() linkInfo {
@@ -562,12 +578,11 @@ func quicConfig() *quic.Config {
 		HandshakeIdleTimeout: dialTimeout,
 		MaxIdleTimeout:       60 * time.Second,
 		KeepAlivePeriod:      15 * time.Second,
-		MaxIncomingStreams:   4,
+		MaxIncomingStreams:   1024,
 	}
 }
 
-// quicConn is one QUIC stream presented as a net.Conn. The multiplexer above
-// needs a single byte stream, so each QUIC connection carries exactly one.
+// quicConn carries authentication and, on legacy peers, the SMUX session.
 type quicConn struct {
 	*quic.Stream
 	conn *quic.Conn
@@ -586,6 +601,7 @@ func (c *quicConn) probe() linkInfo {
 		RTTms:   float64(s.SmoothedRTT.Microseconds()) / 1000,
 		RTTVar:  float64(s.MeanDeviation.Microseconds()) / 1000,
 		Retrans: s.PacketsLost,
+		Sent:    s.PacketsSent,
 		known:   true,
 	}
 }
@@ -616,7 +632,7 @@ func dialQUIC(cfg *Config, ep Endpoint) (*quicConn, error) {
 	tc := &tls.Config{
 		ServerName:         cfg.ServerName,
 		InsecureSkipVerify: cfg.Insecure,
-		NextProtos:         []string{"h3"},
+		NextProtos:         []string{nativeALPN, "h3"},
 		MinVersion:         tls.VersionTLS13,
 	}
 	var qc *quic.Conn

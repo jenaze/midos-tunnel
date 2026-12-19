@@ -1,4 +1,5 @@
 <script setup>
+import KcpOptions from '../components/KcpOptions.vue';
 import BondFields from './BondFields.vue';
 import { ref, reactive, computed, watch, onMounted } from 'vue';
 import { api } from '../lib/api.js';
@@ -63,7 +64,7 @@ function load(c) {
     ports: (c.ports || []).join(', '), udp: (c.udp_ports || []).join(', '), preset: c.preset || 'balance',
     targets: c.targets || '127.0.0.1', sni: c.server_name || 'www.cloudflare.com', fp: c.fingerprint || 'chrome',
     bond_mode: c.bond_mode || "", bond_paths: c.bond_paths || [], carriers: c.carriers || 2, wsPath: c.ws_path || '', hostHdr: c.host || '', httpListen: c.http_listen || '',
-    dataSh: c.kcp_data_shards ?? 10, parSh: c.kcp_parity_shards ?? 3, proxy: !!c.proxy_protocol, decoy: c.decoy || '',
+    kcp_control: !!c.kcp_control, kcp_mtu: c.kcp_mtu || 0, dataSh: c.kcp_data_shards ?? 10, parSh: c.kcp_parity_shards ?? 3, proxy: !!c.proxy_protocol, decoy: c.decoy || '',
     grpcSvc: c.grpc_service || '', sshUser: c.ssh_user || '', sshPass: c.ssh_password || '', sshKey: c.ssh_key || '',
     sshPort: c.ssh_port || 22, sshRemote: c.ssh_remote || '', tlsFrag: !!c.tls_fragment, shape: !!c.shape, rotate: c.rotate_sec || 0,
     mux: c.mux_version || 1, camo: !!c.camouflage, pad: !!c.pad,
@@ -94,7 +95,7 @@ function build() {
     ports: split(f.ports), udp_ports: split(f.udp),
     server_name: f.sni.trim(), fingerprint: f.fp, carriers: Number(f.carriers) || 2,
     ws_path: f.wsPath.trim(), host: f.hostHdr.trim(), http_listen: f.httpListen.trim(),
-    kcp_data_shards: Number(f.dataSh), kcp_parity_shards: Number(f.parSh),
+    kcp_control: !!f.kcp_control, kcp_mtu: f.kcp_mtu || 0, kcp_data_shards: Number(f.dataSh), kcp_parity_shards: Number(f.parSh),
     proxy_protocol: f.proxy, insecure_tls: true, decoy: f.decoy.trim(), grpc_service: f.grpcSvc.trim(),
     tls_fragment: f.tlsFrag, shape: f.shape, rotate_sec: Number(f.rotate) || 0, camouflage: f.camo, pad: f.pad,
     mux_version: Number(f.mux) === 2 ? 2 : 0,
@@ -269,6 +270,7 @@ defineExpose({review, check, busy: computed(()=>saving.value || kernelRef.value?
           <FormField :label="$t('شنود HTTP برای CDN')" :hint="$t('فقط سمت سرور، برای CDN با حالت Flexible')"><input v-model="f.httpListen" type="text" dir="ltr" placeholder="0.0.0.0:8880" /></FormField>
         </div>
         <div class="row">
+          <KcpOptions :item="f" />
           <FormField :label="$t('KCP: شاردهای داده')"><input v-model.number="f.dataSh" type="number" min="0" max="128" /></FormField>
           <FormField :label="$t('KCP: شاردهای توازن (FEC)')" :hint="$t('۰ = بدون FEC (UDP سبک)؛ بیشتر = تحمل افت بیشتر، مصرف پهنای باند بیشتر')"><input v-model.number="f.parSh" type="number" min="0" max="128" /></FormField>
           <FormField :label="$t('نام سرویس gRPC')" :hint="$t('مسیر تماس /<سرویس>/Tun؛ خالی یعنی GunService')"><input v-model="f.grpcSvc" type="text" dir="ltr" placeholder="GunService" /></FormField>

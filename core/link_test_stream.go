@@ -15,10 +15,17 @@ import (
 )
 
 type linkResult struct {
-	Paths int `json:"paths,omitempty"`
-	RTT float64 `json:"rtt"`
-	Upload float64 `json:"upload"`
-	Download float64 `json:"download"`
+	Streams     int     `json:"streams,omitempty"`
+	P95         float64 `json:"p95_ms,omitempty"`
+	Jitter      float64 `json:"jitter_ms"`
+	UpP95       float64 `json:"up_p95_ms,omitempty"`
+	DownP95     float64 `json:"down_p95_ms,omitempty"`
+	UpSamples   int     `json:"up_samples,omitempty"`
+	DownSamples int     `json:"down_samples,omitempty"`
+	Paths       int     `json:"paths,omitempty"`
+	RTT         float64 `json:"rtt"`
+	Upload      float64 `json:"upload"`
+	Download    float64 `json:"download"`
 }
 
 var linkBusy atomic.Bool
@@ -142,13 +149,16 @@ func (p *carrierPool) linkTest(w http.ResponseWriter,r *http.Request) {
 	var st net.Conn
 	paths:=1
 	switch {
-	case lane==-1 && p.cfg.BondMode!="":
-		live:=p.livePaths()
-		paths=len(live)
-		st,err=openBond(live)
-	case lane>0 && p.cfg.BondMode!="":
-		for _,s:=range p.livePaths() {
-			if s.c.path==lane { st,err=s.OpenStream(); break }
+	case lane == -1 && p.cfg.BondMode == "stripe":
+		live := p.livePaths()
+		paths = len(live)
+		st, err = openBond(live)
+	case lane > 0 && p.cfg.BondMode != "":
+		for _, s := range p.livePaths() {
+			if s.c.path == lane {
+				st, err = s.OpenStream()
+				break
+			}
 		}
 	case lane==0:
 		st,err=p.openTCP()
@@ -201,10 +211,10 @@ func (s *panelServer) handleLinkTest(w http.ResponseWriter,r *http.Request) {
 				break
 			}
 			cmd := fmt.Sprintf(`f=/etc/Midos-tunnel/tunnels/%s.json
-addr=$(sed -n 's/.*"stats_listen": *"\([^"]*\)".*/\1/p' "$f")
-echo "$addr" | grep -Eq '^127\.0\.0\.1:[0-9]{1,5}$' || exit 1
-curl -q --noproxy '*' -fsS -m 90 -X POST -H 'X-Midos-Test: 1' "http://$addr/link-test?size=%d&lane=%d"`,l.Tunnel,req.Size,req.Lane)
-			out,err := runOut(ctx,fleetExecFor(s,n),cmd)
+addr=$(`+statsAddressScript+`)
+[ -n "$addr" ] && [ "$(echo "$addr" | grep -Ex '127\.0\.0\.1:[0-9]{1,5}')" = "$addr" ] || exit 1
+curl -q --noproxy '*' -fsS -m 90 -X POST -H 'X-Midos-Test: 1' "http://$addr/link-test?size=%d&lane=%d"`, l.Tunnel, req.Size, req.Lane)
+			out, err := runOut(ctx, fleetExecFor(s, n), cmd)
 			if err == nil {
 				_ = json.Unmarshal([]byte(out),&result)
 			}
