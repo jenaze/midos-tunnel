@@ -46,10 +46,33 @@ def run(*cmd,timeout=60):
     require(r.returncode==0,'Command failed / خطای اجرا: '+str(cmd[0])+' '+str(cmd[1]))
     return r.stdout.strip()
 
-def active():
+def service_config(name,proc,args):
+    # Go flag accepts -config PATH, --config PATH and both =PATH forms.
+    # An instance ID is not a reliable file name. Read the actual argv.
+    values=[]
+    it=iter(args[1:])
+    for arg in it:
+        if arg=='--': break
+        flag,eq,value=arg.partition('=')
+        if flag in ('-config','--config'):
+            values.append(value if eq else next(it,''))
+    require(len(values)<=1 and (not values or values[0]),name+' · Invalid or repeated config flag')
+    default='panel.json' if name==PANEL else 'veil.json'
+    path=Path(values[0]) if values else CONF/default
+    if not path.is_absolute(): path=(proc/'cwd').resolve(strict=True)/path
+    real=path.resolve()
+    hint=name+' · '+ascii(str(path))
+    require(real.is_file(),hint+' · فایل کانفیگ روی دیسک پیدا نشد / Missing file. Do not restart.')
+    require(CONF in real.parents and CONF in path.parents and '..' not in path.parts,
+            hint+' · خارج از مسیر بکاپ / Outside backup directory')
+    require(real==path,hint+' · Symlinked config is not supported')
+    require(name!=PANEL or real==CONF/'panel.json',hint+' · Nonstandard panel config')
+    return real.relative_to(CONF)
+
+def active(show=False):
     listing=run('systemctl','list-units','--type=service','--state=active,activating,deactivating',
                 '--all','--plain','--no-pager','--no-legend')
-    units=[]
+    units={}
     for row in listing.splitlines():
         fields=row.split()
         if not fields: continue
@@ -63,23 +86,32 @@ def active():
         proc=Path('/proc')/pid
         require((proc/'exe').samefile(BIN),'Different service binary: '+name)
         args=(proc/'cmdline').read_bytes().decode().strip('\0').split('\0')
-        expected=CONF/'panel.json' if name==PANEL else CONF/'tunnels'/(name.split('@')[1][:-8]+'.json')
-        require(expected.is_file() and (str(expected) in args or '-config='+str(expected) in args or
-                (name==PANEL and not any(x.startswith('-config') for x in args))),'Custom config: '+name)
-        units.append(name)
-    return sorted(units,key=lambda n:(n==PANEL,n))
+        units[name]=service_config(name,proc,args)
+        if show: print(name,'->',ascii(str(CONF/units[name])),flush=True)
+    return dict(sorted(units.items(),key=lambda item:(item[0]==PANEL,item[0])))
 
-def validate(binary,root,target):
+def validate(binary,root,target,units):
     panel=root/'panel.json'
     require(not panel.is_symlink() and not (root/'tunnels').is_symlink(),'Nonstandard symlinked configuration')
-    files=sorted((root/'tunnels').glob('*.json'))
-    files.extend(sorted(root.glob('veil*.json')))
-    configs=files+([root/'topology.json'] if (root/'topology.json').exists() else [])
-    require(not any(f.is_symlink() for f in configs),'Symlinked tunnel configuration')
+    dirs={root/'tunnels'}
     if panel.exists():
         p=json.loads(panel.read_text())
-        require(not p.get('tunnels_dir') or Path(p['tunnels_dir'])==CONF/'tunnels','Custom tunnels_dir')
+        if p.get('tunnels_dir'):
+            custom=Path(p['tunnels_dir'])
+            require(CONF in custom.parents and '..' not in custom.parts,'Tunnel directory outside backup')
+            dirs.add(root/custom.relative_to(CONF))
         run(binary,'panel','url','-config',panel,timeout=10)
+    files=set(root.glob('veil*.json'))
+    for directory in dirs:
+        require(directory.resolve()==directory,'Symlinked tunnel directory')
+        files.update(directory.glob('*.json'))
+    for name,relative in units.items():
+        path=root/relative
+        require(path.is_file() and path.resolve()==path,name+' · Missing or unsafe config in target: '+ascii(str(relative)))
+        if name!=PANEL: files.add(path)
+    files=sorted(files)
+    configs=files+([root/'topology.json'] if (root/'topology.json').exists() else [])
+    require(not any(f.is_symlink() for f in configs),'Symlinked tunnel configuration')
     if target=='original':
         keys={'standby','fallback','bond_mode','bond_paths','kcp_control','kcp_mtu','fast_keepalive','failover_rtt_ms'}
         def unsupported(v):
@@ -132,7 +164,7 @@ def snapshot(units):
     temp.mkdir(mode=0o700)
     for path in (BIN,HELPER,CONF):
         if path.exists(): run('cp','-a','--',path,temp/path.name,timeout=300)
-    (temp/'units.json').write_text(json.dumps(units))
+    (temp/'units.json').write_text(json.dumps(list(units)))
     (temp/'manifest.json').write_text(json.dumps(manifest(temp)))
     temp.rename(STORE/key)
     print('Backup / پشتیبان:',STORE/key,flush=True)
@@ -185,12 +217,17 @@ def main():
     require(BIN.is_file() and CONF.is_dir(),'Existing standard Midos installation required')
     require(not HELPER.exists() or HELPER.is_file(),'Invalid helper file')
     require(not any(p.is_symlink() for p in (STORE,BIN,HELPER,CONF)) and not os.path.ismount(CONF),'Custom paths or mounts unsupported')
+    if a.action=='status':
+        units=active(show=True)
+        print('Installed:',identify(BIN),run(BIN,'-version'),'·',ARCH,'· Active services:',len(units))
+        print('Backups:',', '.join(sorted(p.name for p in STORE.glob('[0-9]*Z') if (p/'manifest.json').is_file())) or '—')
+        return
     STORE.mkdir(parents=True,mode=0o700,exist_ok=True)
     require(STORE.stat().st_uid==0 and STORE.stat().st_mode & 0o077==0,'Backup directory must be root-only (0700)')
     lock=(STORE/'.lock').open('a')
     fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     backups=sorted(p for p in STORE.iterdir() if re.fullmatch(r'\d{8}T\d{12}Z',p.name) and not p.is_symlink() and (p/'manifest.json').is_file())
-    units=active()
+    units=active(show=True)
     print('Installed:',identify(BIN),run(BIN,'-version'),'·',ARCH,'· Active services:',len(units))
     print('Backups:',', '.join(p.name for p in backups) or '—')
     if not a.action:
@@ -209,7 +246,7 @@ def main():
             source=choices[-1]
             print('Restore / بازگردانی:',source)
             require(manifest(source)==json.loads((source/'manifest.json').read_text()),'Damaged backup')
-            require(json.loads((source/'units.json').read_text())==units,'Active service list changed. Match the snapshot before rollback.')
+            require(json.loads((source/'units.json').read_text())==list(units),'Active service list changed. Match the snapshot before rollback.')
             require((source/HELPER.name).exists()==HELPER.exists(),'Kernel helper installation changed')
             target=identify(source/BIN.name)
             root=source/CONF.name
@@ -217,7 +254,7 @@ def main():
             target=a.action
             root=CONF
             prepare(source,target,a.offline)
-        validate(source/BIN.name,root,target)
+        validate(source/BIN.name,root,target,units)
         if not rollback and all(not dst.exists() or digest(dst)==digest(source/dst.name) for dst in (BIN,HELPER)):
             print('Already installed / همین نسخه نصب شده است')
             return
@@ -235,9 +272,9 @@ def main():
         def abort(*_): raise RuntimeError('Interrupted')
         for sig in (signal.SIGTERM,signal.SIGHUP,signal.SIGINT): signal.signal(sig,abort)
         try:
-            if units: run('systemctl','stop',*reversed(units),timeout=180)
+            if units: run('systemctl','stop',*reversed(list(units)),timeout=180)
             require(not active(),'Services still running')
-            if not rollback: validate(source/BIN.name,CONF,target)
+            if not rollback: validate(source/BIN.name,CONF,target,units)
             backup=snapshot(units)
             install(source,rollback)
             start(units)
@@ -245,7 +282,7 @@ def main():
             for sig in (signal.SIGTERM,signal.SIGHUP,signal.SIGINT): signal.signal(sig,signal.SIG_IGN)
             print('Recovering / تلاش برای بازگردانی',file=sys.stderr)
             if backup:
-                if units: run('systemctl','stop',*reversed(units),timeout=180)
+                if units: run('systemctl','stop',*reversed(list(units)),timeout=180)
                 install(backup,True)
             start(units)
             print('Previous state restored / وضعیت قبلی بازگردانده شد',file=sys.stderr)
