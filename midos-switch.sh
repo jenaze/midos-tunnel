@@ -46,7 +46,7 @@ def run(*cmd,timeout=60):
     require(r.returncode==0,'Command failed / خطای اجرا: '+str(cmd[0])+' '+str(cmd[1]))
     return r.stdout.strip()
 
-def service_config(name,proc,args):
+def config_path(name,proc,args):
     # Go flag accepts -config PATH, --config PATH and both =PATH forms.
     # An instance ID is not a reliable file name. Read the actual argv.
     values=[]
@@ -60,6 +60,10 @@ def service_config(name,proc,args):
     default='panel.json' if name==PANEL else 'veil.json'
     path=Path(values[0]) if values else CONF/default
     if not path.is_absolute(): path=(proc/'cwd').resolve(strict=True)/path
+    return path
+
+def service_config(name,proc,args):
+    path=config_path(name,proc,args)
     real=path.resolve()
     hint=name+' · '+ascii(str(path))
     require(real.is_file(),hint+' · فایل کانفیگ روی دیسک پیدا نشد / Missing file. Do not restart.')
@@ -204,9 +208,141 @@ def start(units):
     time.sleep(4)
     require(active()==units,'Service health check failed / سرویس‌ها پایدار نشدند')
 
+def rescue(a):
+    # This operation must never stop, start or reload a service.
+    import http.client,tarfile,stat
+    key=a.tunnel
+    require(key and re.fullmatch(r'[a-zA-Z0-9_-]+',key),'Usage: rescue TUNNEL_ID [--check] [--source BACKUP]')
+    unit='midos-tunnel@'+key+'.service'
+    dest=CONF/'tunnels'/(key+'.json')
+    require(dest.parent.is_dir() and dest.parent.resolve()==dest.parent,'Missing or nonstandard tunnels directory')
+    require(not os.path.lexists(dest),'File exists. Nothing overwritten / فایل موجود است')
+    def live():
+        pid=run('systemctl','show','-p','MainPID','--value',unit)
+        require(pid.isdigit() and int(pid)>0,'No running process / سرویس فعال نیست')
+        proc=Path('/proc')/pid
+        require((proc/'exe').samefile(BIN),'Unexpected binary')
+        args=(proc/'cmdline').read_bytes().decode().strip('\0').split('\0')
+        actual=config_path(unit,proc,args)
+        require(actual==dest,'Different config path. Run status.')
+        return proc
+    proc=live()
+    print('Active / فعال:',unit,'· PID',proc.name)
+    print('Missing / فایل مفقود:',dest)
+    sockets=set()
+    candidates=[]
+    for fd in (proc/'fd').iterdir():
+        try: link=os.readlink(fd)
+        except OSError: continue
+        if link.startswith('socket:'): sockets.add(link[8:-1])
+        if link==str(dest)+' (deleted)': candidates.append(fd)
+    # List only loopback TCP listeners held by this exact process.
+    ports=set()
+    for row in (proc/'net/tcp').read_text().splitlines()[1:]:
+        cols=row.split()
+        if cols[3]=='0A' and cols[9] in sockets and cols[1].startswith('0100007F:'):
+            ports.add(int(cols[1].split(':')[1],16))
+    def stats(addr):
+        match=re.fullmatch(r'127\.0\.0\.1:(\d{1,5})',addr or '')
+        if not match or int(match[1]) not in ports: return None
+        c=http.client.HTTPConnection('127.0.0.1',int(match[1]),timeout=2)
+        try:
+            c.request('GET','/stats')
+            r=c.getresponse()
+            if r.status==200:
+                d=json.loads(r.read(2097152))
+                if d.get('name')==key: return d
+        except (OSError,ValueError,AttributeError,http.client.HTTPException): pass
+        finally: c.close()
+    topo=CONF/'topology.json'
+    if topo.is_file():
+        try:
+            links=json.loads(topo.read_text()).get('links',[])
+            print('Local topology / ثبت در طراحی شبکه همین پنل:',any(l.get('tunnel')==key for l in links))
+        except (ValueError,AttributeError,TypeError): print('Topology unreadable')
+    view=proc/'root'/dest.relative_to('/')
+    if view.is_file(): candidates.append(view)
+    for folder in (STORE,Path('/var/backups'),Path('/root'),CONF):
+        if not folder.is_dir(): continue
+        if folder==STORE:
+            candidates.extend(sorted(folder.glob('*/'+CONF.name+'/tunnels/'+dest.name),reverse=True))
+        else:
+            for pattern in ('midos*.tar.gz','Midos*.tar.gz',dest.name+'*','*/tunnels/'+dest.name):
+                candidates.extend(sorted(folder.glob(pattern),reverse=True))
+    candidates.extend(dest.parent.glob(dest.name+'.*'))
+    candidates.extend(dest.parent.glob('.apply-*/old'))
+    if a.source: candidates=[Path(a.source).absolute()]
+    seen=set()
+    found=[]
+    limit=2097152
+    for path in candidates:
+        if path in seen: continue
+        seen.add(path)
+        try:
+            if path.parent!=proc/'fd' and path!=view:
+                if path.resolve()!=path: continue
+            st=path.stat()
+            if not stat.S_ISREG(st.st_mode) or st.st_uid!=0 or st.st_mode & 0o022: continue
+            if path.name.endswith(('.tar.gz','.tgz')):
+                if st.st_size>128*1024*1024: continue
+                with tarfile.open(path,'r|gz') as archive:
+                    data=None
+                    for entry in archive:
+                        if entry.offset>128*1024*1024: break
+                        if entry.isfile() and entry.size<=limit and entry.name in ('tunnels/'+dest.name,'./tunnels/'+dest.name):
+                            data=archive.extractfile(entry).read(limit+1)
+                            break
+                    if not data: continue
+            else:
+                if st.st_size>limit: continue
+                with path.open('rb') as f: data=f.read(limit+1)
+            if len(data)>limit: continue
+            d=json.loads(data)
+            if d.get('name')!=key or not d.get('psk') or d.get('mode') not in ('server','client'): continue
+            if STORE in path.parents:
+                rel=path.relative_to(STORE)
+                manifest_path=STORE/rel.parts[0]/'manifest.json'
+                if json.loads(manifest_path.read_text()).get(str(Path(*rel.parts[1:])))!=hashlib.sha256(data).hexdigest(): continue
+            with tempfile.TemporaryDirectory() as tmp:
+                test=Path(tmp)/'candidate.json'
+                test.write_bytes(data)
+                run(BIN,'-config',test,'-check',timeout=10)
+            current=stats(d.get('stats_listen'))
+            matched=bool(current and current.get('mode')==d['mode'] and bool(current.get('reverse'))==bool(d.get('reverse')))
+            if matched and current.get('endpoints'):
+                matched=current['endpoints']==d.get('endpoints')
+            print('Candidate / نسخه یافت‌شده:',ascii(str(path)),'· live match:',matched)
+            if matched: found.append((path,data))
+        except (ValueError,OSError,RuntimeError,AttributeError,TypeError,tarfile.TarError,subprocess.TimeoutExpired):
+            continue
+    if not found:
+        print('No verified local copy / نسخه محلی قابل تطبیق پیدا نشد. سرویس را ریست نکنید.')
+        return
+    if a.check:
+        print('Check only / هیچ فایلی تغییر نکرد')
+        return
+    require(len({data for _,data in found})==1,'Multiple versions. Choose a trusted copy with --source PATH')
+    path,data=found[0]
+    print('Restore only this missing JSON from',ascii(str(path)))
+    print('کلید و همه تنظیمات با سرویس زنده قابل مقایسه نیستند. فقط برای بکاپ قابل اعتماد همین سرور و همین نسخه تأیید کنید.')
+    with open('/dev/tty','r') as tty:
+        print('Type RESTORE to write without restarting / برای بازیابی بدون ریست RESTORE وارد کنید',flush=True)
+        if tty.readline().strip()!='RESTORE': return
+    require(live()==proc,'Process changed. Retry.')
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        stage=Path(tmp)/'config'
+        with stage.open('xb') as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.link(stage,dest)  # Atomic, fails if another writer created the file.
+    print('Recovered without restart / فایل بدون ریست بازیابی شد. پیش از تغییر نسخه تنظیمات را تأیید کنید.')
+
 def main():
     parser=argparse.ArgumentParser(prog='midos-switch.sh',description='Midos switch · original 2.6.9 / fork 3.0.3')
-    parser.add_argument('action',nargs='?',choices=['status','original','fork','rollback'])
+    parser.add_argument('action',nargs='?',choices=['status','original','fork','rollback','rescue'])
+    parser.add_argument('tunnel',nargs='?',help='relay ID for rescue')
+    parser.add_argument('--source',help='trusted local JSON or Midos panel archive for rescue')
     parser.add_argument('--check',action='store_true',help='validate without switching')
     parser.add_argument('--offline',metavar='DIR',help='directory containing release assets')
     parser.add_argument('--backup',metavar='ID',help='snapshot ID for rollback')
@@ -217,6 +353,10 @@ def main():
     require(BIN.is_file() and CONF.is_dir(),'Existing standard Midos installation required')
     require(not HELPER.exists() or HELPER.is_file(),'Invalid helper file')
     require(not any(p.is_symlink() for p in (STORE,BIN,HELPER,CONF)) and not os.path.ismount(CONF),'Custom paths or mounts unsupported')
+    if a.action=='rescue':
+        require(not (a.yes or a.offline or a.backup),'Rescue needs explicit confirmation')
+        return rescue(a)
+    require(not (a.source or a.tunnel),'Use rescue for single-file recovery')
     if a.action=='status':
         units=active(show=True)
         print('Installed:',identify(BIN),run(BIN,'-version'),'·',ARCH,'· Active services:',len(units))
