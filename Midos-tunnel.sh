@@ -1879,6 +1879,8 @@ pget() { local v="PEER_${1}_${2}"; echo "${!v}"; }
 log() { echo "$(date '+%F %T') [watchdog] $*" >> "$LOG_FILE"; }
 
 declare -A FAILS
+declare -A RX_GRACE
+declare -A LAST_RX
 declare -A STATE
 
 write_health() {
@@ -1915,13 +1917,28 @@ while true; do
             continue
         fi
 
+        rx_file="/sys/class/net/$ifc/statistics/rx_packets"
+        rx=""
+        if [[ -r "$rx_file" ]]; then read -r rx < "$rx_file" || rx=""; fi
+        previous="${LAST_RX[$i]:-}"
+        LAST_RX[$i]="$rx"
         if ping -c 2 -W 3 -I "$ifc" "$rem" > /dev/null 2>&1; then
+            RX_GRACE[$i]=0
             if [[ "${STATE[$i]}" == "down" ]]; then
                 log "peer $i ($name) RECOVERED -> back in rotation"
                 STATE[$i]="up"; changed=1
             fi
             FAILS[$i]=0
         else
+            # Defer one rebuild when the interface is still receiving traffic.
+            # RX alone cannot establish bidirectional reachability.
+            if [[ "${STATE[$i]}" == up && "$rx" =~ ^[0-9]+$ && "$previous" =~ ^[0-9]+$ ]] &&
+               (( rx - previous >= 10 && ${FAILS[$i]:-0} + 1 >= MAX_FAILS && ${RX_GRACE[$i]:-0} == 0 )); then
+                log "peer $i ($name) echo timeout but RX continues, deferring one rebuild"
+                RX_GRACE[$i]=1
+                FAILS[$i]=0
+                continue
+            fi
             FAILS[$i]=$(( ${FAILS[$i]:-0} + 1 ))
             log "peer $i ($name) unreachable (${FAILS[$i]}/${MAX_FAILS})"
             if (( ${FAILS[$i]} >= MAX_FAILS )); then
@@ -1929,6 +1946,7 @@ while true; do
                     log "peer $i ($name) marked DOWN -> traffic moves to the other peers"
                     STATE[$i]="down"; changed=1
                 fi
+                RX_GRACE[$i]=0
                 # rebuild just this tunnel; the healthy peers keep forwarding
                 "$UP_SCRIPT" "$i" > /dev/null 2>&1
                 FAILS[$i]=0

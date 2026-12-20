@@ -31,6 +31,7 @@ const labNodes = ref([]);
 const source = ref('');
 const destination = ref('');
 const labSize = ref(1);
+const streams = ref(1);
 const labPorts = ref({...defaults});
 const enabled = ref([...protocols]);
 const report = ref(null);
@@ -42,7 +43,7 @@ function labName(id) { return labNodes.value.find(n=>n.id===id)?.label || id; }
 async function runLab(single = '') {
   if (labBusy.value || active.value || running.value || !source.value || !destination.value || source.value===destination.value || !enabled.value.length || invalidPorts.value) return;
   const keys = single ? [single] : protocols.filter(k=>enabled.value.includes(k));
-  const signature = JSON.stringify([source.value,destination.value,labSize.value]);
+  const signature = JSON.stringify([source.value,destination.value,labSize.value,streams.value,labPorts.value,enabled.value]);
   const list = single && report.value?.signature===signature ? report.value.list.filter(x=>x.key!==single) : [];
   const label = labName(source.value)+' → '+labName(destination.value);
   const volume = [8,64,256][labSize.value-1];
@@ -55,7 +56,7 @@ async function runLab(single = '') {
       current.value=(i+1)+' / '+keys.length+' · '+key.toUpperCase();
       const item={key,name:key.toUpperCase(),port,when:Date.now()};
       try {
-        const data=await api('POST','/api/protocol-probe',{from:source.value,to:destination.value,protocol:key,port,size:labSize.value},options);
+        const data=await api('POST','/api/protocol-probe',{from:source.value,to:destination.value,protocol:key,port,size:labSize.value,streams:streams.value},options);
         if (![data.rtt,data.download,data.upload].every(v=>Number.isFinite(v) && v>0)) throw new Error('نتیجه ناقص');
         list.push({...item,...data});
       } catch(e) { list.push({...item,error:e.data?.error || e.message || String(e)}); }
@@ -66,8 +67,8 @@ async function runLab(single = '') {
   }
 }
 function exportLab() {
-  const lines=[[...['مبدأ و مقصد','زمان','حجم هر جهت (MiB)','پروتکل','پورت','پینگ ms','دانلود Mbps','آپلود Mbps','امتیاز','خطای آزمون'].map(k=>t(k))]];
-  for (const r of [...report.value.ranked,...report.value.failed]) lines.push([report.value.label,stamp(r.when),report.value.volume,r.name,r.port||'',r.rtt,r.download,r.upload,r.score,t(r.error)]);
+  const lines=[[...['مبدأ و مقصد','زمان','حجم هر جهت (MiB)','پروتکل','پورت','پینگ ms','Streams','Idle P95 (ms)','Jitter (ms)','Upload P95 (ms)','Download P95 (ms)','Upload samples','Download samples','دانلود Mbps','آپلود Mbps','امتیاز','خطای آزمون'].map(k=>t(k))]];
+  for (const r of [...report.value.ranked,...report.value.failed]) lines.push([report.value.label,stamp(r.when),report.value.volume,r.name,r.port||'',r.rtt,r.streams,r.p95_ms,r.jitter_ms,r.up_p95_ms,r.down_p95_ms,r.up_samples,r.down_samples,r.download,r.upload,r.score,t(r.error)]);
   const csv = lines.map(row => row.map(csvCell).join(',')).join('\r\n');
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
@@ -76,7 +77,7 @@ function exportLab() {
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 
-const TCP_TRANSPORTS = ['tls', 'ws', 'tcp', 'stealth', 'grpc'];
+const TCP_TRANSPORTS = ['tls', 'ws', 'tcp', 'stealth', 'grpc', 'ssh'];
 const host = ref('');
 const ports = ref([{ port: '', transport: 'tls' }]);
 const pick = ref('');
@@ -92,7 +93,7 @@ const ranking = computed(() => makeReport(rows.value).ranked);
 const plan = computed(() => choices.value.filter(x => selected.value.includes(x.key)).flatMap(item =>
   !item.paths?.length ? [item] : [
     ...item.paths.map((p,i)=>({...item,lane:i+1,label:item.label+' · #'+(i+1)+' · '+p.iran+' ↔ '+p.abroad})),
-    {...item,lane:-1,label:item.label+' · Stripe'}
+    ...(item.mode==='stripe' ? [{...item,lane:-1,label:item.label+' · Stripe'}] : [])
   ]));
 const gains = computed(() => rows.value.filter(r=>r.lane===-1 && !r.error).map(r=>{
   const singles=rows.value.filter(s=>s.group===r.group && s.lane>0 && !s.error);
@@ -133,7 +134,8 @@ function fromCable(c) {
     if (!ports.value.some((p) => p.port)) ports.value = [{ port: '443', transport: 'tls' }];
     return;
   }
-  ports.value = [{ port: String(c.port || 443), transport: TCP_TRANSPORTS.includes(c.transport) ? c.transport : 'tcp' }];
+  ports.value = TCP_TRANSPORTS.includes(c.transport) && c.port ? [{ port:String(c.port),transport:c.transport }] : [{port:'',transport:'tcp'}];
+  if (!ports.value[0].port) toast(t('برای این مسیر یک پورت TCP وارد کنید'));
 }
 
 async function fromTunnel() {
@@ -142,13 +144,21 @@ async function fromTunnel() {
   if (c) { fromCable(c); return; }
   from.value = 'self';
   try {
-    const t = await api('GET', '/api/tunnels/' + encodeURIComponent(pick.value));
-    const c = t.config || {};
+    const tunnel = await api('GET', '/api/tunnels/' + encodeURIComponent(pick.value));
+    const c = tunnel.config || {};
     const eps = (c.endpoints && c.endpoints.length) ? c.endpoints : (c.server ? [{ server: c.server, transport: c.transport || 'tls' }] : []);
     if (!eps.length) { toast(t('این تانل سمت سرور است؛ آدرس مقصد را دستی وارد کنید'), 'err'); return; }
-    host.value = eps[0].server.split(':')[0];
-    const rows = eps.filter((e) => e.server.includes(':')).map((e) => ({ port: e.server.split(':').pop(), transport: TCP_TRANSPORTS.includes(e.transport) ? e.transport : 'tcp' }));
-    ports.value = rows.length ? rows : [{ port: '', transport: 'tls' }];
+    const entries = eps.filter(e=>TCP_TRANSPORTS.includes(e.transport)).map(e=>{
+      const m = /^(?:\[([^\]]+)\]|([^:]+)):(\d+)$/.exec(e.server);
+      return m && {host:m[1]||m[2],port:m[3],transport:e.transport};
+    }).filter(Boolean);
+    const first = eps[0];
+    host.value = entries[0]?.host || (first.transport==='icmp' ? first.server : first.server.replace(/:\d+$/,'').replace(/^\[|\]$/g,''));
+    ports.value = entries.filter(e=>e.host===host.value);
+    if (!ports.value.length) {
+      ports.value=[{port:'',transport:'tcp'}];
+      toast(t('برای این مسیر یک پورت TCP وارد کنید'));
+    }
   } catch (e) { fail(e); }
 }
 
@@ -165,7 +175,7 @@ async function run() {
 
 const probes = computed(() => (result.value ? result.value.probes.slice().sort((a, b) => {
   if (a.reachable !== b.reachable) return a.reachable ? -1 : 1;
-  return (a.avg_ms || 1e9) - (b.avg_ms || 1e9);
+  return a.loss_pct - b.loss_pct || (a.avg_ms || 1e9) - (b.avg_ms || 1e9);
 }) : []));
 const maxRtt = computed(() => Math.max(1, ...probes.value.filter((p) => p.reachable).map((p) => p.avg_ms || 0)));
 
@@ -173,7 +183,7 @@ onMounted(async () => {
   try {
     const ts = await api('GET', '/api/tunnels');
     choices.value = ts.filter(x => x.config?.mode === 'client' && x.config.stats_listen)
-      .map(x => ({key:'local:'+x.id,id:x.id,paths:x.config.bond_mode ? x.config.bond_paths : null,label:x.id + ' · ' + (x.config.endpoints?.[0]?.server || x.config.server || 'تونل معکوس')}));
+      .map(x => ({key:'local:'+x.id,id:x.id,mode:x.config.bond_mode,paths:x.config.bond_mode ? x.config.bond_paths : null,label:x.id + ' · ' + (x.config.endpoints?.[0]?.server || x.config.server || 'تونل معکوس')}));
     tunnels.value = ts.filter((t) => { const c = t.config || {}; return (c.endpoints && c.endpoints.length) || c.server; }).map((t) => t.id);
   } catch (_) { /* the picker is optional */ }
   try {
@@ -191,7 +201,7 @@ onMounted(async () => {
       if (!a || !b || !l.tunnel || l.kind !== 'direct') continue;
       const src = a.role === 'iran' || a.kind === 'iran' ? a : b;
       if (src.kind !== 'iran') continue;
-      choices.value.push({key:'remote:'+l.id,link:l.id,paths:l.bond_mode ? l.bond_paths : null,label:nodeName(a)+' ↔ '+nodeName(b)+' · '+l.tunnel+' · '+l.transport});
+      choices.value.push({key:'remote:'+l.id,link:l.id,mode:l.bond_mode,paths:l.bond_mode ? l.bond_paths : null,label:nodeName(a)+' ↔ '+nodeName(b)+' · '+l.tunnel+' · '+l.transport});
     }
     sources.value = f.nodes.filter((n) => n.kind !== 'self' && n.state === 'ready').map((n) => ({ id: n.id, name: nodeName(n) }));
     cables.value = (f.links || []).filter((l) => l.tunnel && byId[l.a] && byId[l.b] && byId[l.a].kind !== 'self' && byId[l.b].kind !== 'self')
@@ -224,6 +234,9 @@ onMounted(async () => {
         </label>
         <label>{{ $t('مقصد') }}
           <select v-model="destination" :disabled="labBusy"><option value="">{{ $t('انتخاب مقصد') }}</option><option v-for="n in labNodes" :key="n.id" :value="n.id" :disabled="source===n.id">{{n.label}}</option></select>
+        </label>
+        <label>{{ $t('جریان‌های هم‌زمان روی یک حامل') }}
+          <select v-model="streams" :disabled="labBusy"><option :value="1">1</option><option :value="4">4</option></select>
         </label>
         <label>{{ $t('حجم در هر جهت') }}
           <select v-model="labSize" :disabled="labBusy"><option v-for="(n,i) in [8,64,256]" :value="i+1" :key="n">{{n}} MiB</option></select>
@@ -262,23 +275,23 @@ onMounted(async () => {
             <span>{{ $t('بهترین دانلود {a} · {b} Mbps', { a:report.down.name, b:report.down.download.toFixed(1) }) }}</span>
             <span>{{ $t('بهترین آپلود {a} · {b} Mbps', { a:report.up.name, b:report.up.upload.toFixed(1) }) }}</span>
           </div>
-          <p>{{ $t('امتیاز نسبی بر اساس میانهٔ ۹ پینگ (۴۰٪)، دانلود (۳۰٪) و آپلود (۳۰٪) است. نتایج ناموفق در رتبه‌بندی وارد نمی‌شوند.') }}</p>
+          <p>{{ $t('وزن امتیاز از پینگ عادی ۲۰٪، پینگ زیر بار ۳۰٪، نوسان ۱۰٪ و سرعت هر جهت ۲۰٪ است. اعداد داخل پرانتز تعداد نمونه هستند.') }} · {{report.ranked[0].streams}} × {{ $t('جریان') }}</p>
           <div class="link-scroll"><table>
-            <thead><tr><th>{{ $t('رتبه') }}</th><th>{{ $t('پروتکل') }}</th><th>{{ $t('پورت') }}</th><th>{{ $t('پینگ ms') }}</th><th>{{ $t('دانلود Mbps') }}</th><th>{{ $t('آپلود Mbps') }}</th><th>{{ $t('امتیاز') }}</th></tr></thead>
-            <tbody><tr v-for="(r,i) in report.ranked" :key="r.key"><td>{{i+1}}</td><td>{{r.name}}</td><td>{{r.port||'—'}}</td><td>{{r.rtt.toFixed(2)}}</td><td>{{r.download.toFixed(1)}}</td><td>{{r.upload.toFixed(1)}}</td><td>{{r.score.toFixed(1)}}</td></tr></tbody>
+            <thead><tr><th>{{ $t('رتبه') }}</th><th>{{ $t('پروتکل') }}</th><th>{{ $t('پورت') }}</th><th>{{ $t('پینگ ms') }}</th><th>P95 (ms)</th><th>{{ $t('نوسان') }} (ms)</th><th>↑ P95 (ms)</th><th>↓ P95 (ms)</th><th>{{ $t('دانلود Mbps') }}</th><th>{{ $t('آپلود Mbps') }}</th><th>{{ $t('امتیاز') }}</th></tr></thead>
+            <tbody><tr v-for="(r,i) in report.ranked" :key="r.key"><td>{{i+1}}</td><td>{{r.name}}</td><td>{{r.port||'—'}}</td><td>{{r.rtt.toFixed(2)}}</td><td>{{r.p95_ms?.toFixed(2) ?? '—'}}</td><td>{{r.jitter_ms?.toFixed(2) ?? '—'}}</td><td>{{r.up_p95_ms?.toFixed(2) ?? '—'}} ({{r.up_samples}})</td><td>{{r.down_p95_ms?.toFixed(2) ?? '—'}} ({{r.down_samples}})</td><td>{{r.download.toFixed(1)}}</td><td>{{r.upload.toFixed(1)}}</td><td>{{r.score.toFixed(1)}}</td></tr></tbody>
           </table></div>
         </template>
         <p v-else>{{ $t('هیچ آزمونی کامل نشد. پورت‌ها، دسترسی و نسخهٔ دو سرور را بررسی کنید.') }}</p>
         <div v-for="r in report.failed" :key="r.key" class="row-wrap">
           <span>{{r.name}} {{r.port||''}} · {{$t(r.error)}}</span>
-          <button v-if="enabled.includes(r.key) && report.signature===JSON.stringify([source,destination,labSize])" class="btn" :disabled="invalidPorts || !!active || running" @click="runLab(r.key)">{{ $t('تکرار با تنظیم فعلی') }}</button>
+          <button v-if="enabled.includes(r.key) && report.signature===JSON.stringify([source,destination,labSize,streams,labPorts,enabled])" class="btn" :disabled="invalidPorts || !!active || running" @click="runLab(r.key)">{{ $t('تکرار با تنظیم فعلی') }}</button>
         </div>
         <button class="btn" @click="exportLab">{{ $t('دانلود گزارش CSV') }}</button>
       </article>
     </section>
     <section id="compare-links" class="card link-compare">
       <h2>{{ $t('مقایسهٔ واقعی تونل‌ها') }}</h2>
-      <p v-if="choices.some(x=>x.paths?.length)">{{ $t('در تونل چند IP، ابتدا هر مسیر جدا و سپس همهٔ مسیرهای فعال با هم روی یک جریان Stripe آزمایش می‌شوند. این آزمون حالت سرویس را تغییر نمی‌دهد. نتیجهٔ چند اتصال مستقل می‌تواند متفاوت باشد.') }}</p>
+      <p v-if="choices.some(x=>x.paths?.length)">{{ $t('در Balance مسیرها جداگانه تست می‌شوند. در Stripe تست تجمیعی نیز اجرا می‌شود.') }}</p>
       <p v-for="g in gains" v-show="!active" :key="g">{{g}}</p>
       <p>{{ $t('تونل‌های یک جفت سرور را انتخاب کنید. هر دو سمت باید به‌روز باشند. آپلود از کلاینت به سرور است. آزمون‌ها به‌ترتیب اجرا می‌شوند و ممکن است موقتاً روی ترافیک اثر بگذارند.') }}</p>
       <p v-if="!choices.length">{{ $t('تونل کلاینت با آمار فعال یا لینک نرم‌افزاری مدیریت‌شده پیدا نشد.') }}</p>
@@ -350,6 +363,7 @@ onMounted(async () => {
           <div v-for="p in probes" :key="p.port + p.transport" class="lrow card" :class="{ off: !p.reachable }">
             <div class="tname"><i class="dot" :class="p.reachable ? 'ok' : 'bad'"></i><span class="ltr">:{{ p.port }}</span><span class="pill">{{ trName(p.transport) }}</span></div>
             <div class="tcell"><div class="tag">STATUS</div><div class="v">{{ p.reachable ? $t('باز') : (p.error || $t('بسته')) }}</div></div>
+            <div class="tcell"><div class="tag">{{ $t('شکست اتصال TCP') }}</div><div class="v num">{{fa(p.loss_pct)}}{{pct()}}</div></div>
             <div class="tcell grow"><div class="tag">RTT</div>
               <div v-if="p.reachable" class="rtt-cell"><span class="num">{{ ms(p.avg_ms) }}</span><div class="ubar"><div class="ufill" :style="{ width: Math.max(2, 100 * (p.avg_ms || 0) / maxRtt) + '%' }"></div></div></div>
               <span v-else class="faint">—</span>

@@ -1,4 +1,5 @@
 <script setup>
+import KcpOptions from '../components/KcpOptions.vue';
 import BondFields from './BondFields.vue';
 import { computed } from 'vue';
 import { TRANSPORTS, PRESETS, DEF_PORT, MUX_VERSIONS, MUX_HELP, DETECTABLE_HELP } from '../lib/constants.js';
@@ -71,6 +72,7 @@ function noteTransport() { lastTransport = props.l.transport; }
         <FormField :label="$t('پریست سرعت')"><select v-model="l.preset"><option v-for="[v, n] in PRESETS" :key="v" :value="v">{{ $t(n) }}</option></select></FormField>
         <FormField :label="$t('تعداد حامل')"><input v-model.number="l.carriers" type="number" min="1" max="16" :disabled="!!l.bond_mode || l.transport === 'icmp'" /></FormField>
       </div>
+      <KcpOptions :item="l" />
       <BondFields :l="l" v-if="withPorts && l.transport !== 'icmp'" />
       <FormField :label="$t('مالتی‌پلکسر')" :hint="$t(MUX_HELP)">
         <select v-model.number="l.mux_version" :disabled="!!l.bond_mode"><option v-for="[v, n] in MUX_VERSIONS" :key="v" :value="v">{{ $t(n) }}</option></select>

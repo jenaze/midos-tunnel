@@ -23,7 +23,10 @@ const dot = computed(() => DOT[props.c.st] || '');
         <span v-for="(p, k) in c.udp" :key="'u' + k">UDP {{ p.iran === p.remote ? p.iran : p.iran + '→' + p.remote }}</span>
       </div></div>
     <div class="tcell"><div class="tag">LINK</div><div class="v">{{ c.kind }}</div></div>
-    <div class="tcell"><div class="tag">RTT</div><div class="v"><span v-if="c.rtt" class="num">{{ ms(c.rtt) }}</span><span v-else class="faint">—</span></div></div>
+    <div class="tcell"><div class="tag">{{ $t('میانگین پینگ حامل‌ها') }}</div><div class="v"><span v-if="c.rtt" class="num">{{ ms(c.rtt) }}</span><span v-else class="faint">—</span></div>
+      <small v-if="c.quality?.p95_ms" dir="ltr">P95 {{ms(c.quality.p95_ms)}}</small>
+      <small v-if="c.quality?.udp_queue_drops != null"> · {{$t('حذف UDP')}} {{c.quality.udp_queue_drops}}</small>
+    </div>
     <div class="tcell"><div class="tag">STATUS</div><div class="v">{{ $t(STATE_TEXT[c.st] || c.st) }}</div></div>
     <span class="trow-end">
       <RestartTunnel :cable="c.id" @refresh="emit('refresh')"/>

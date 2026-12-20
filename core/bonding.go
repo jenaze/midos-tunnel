@@ -129,14 +129,28 @@ func (p *carrierPool) livePaths() []*session {
 	return live
 }
 
-func (p *carrierPool) openTCP() (net.Conn,error) {
-	if p.cfg.BondMode!="" {
+func (p *carrierPool) openTCP() (net.Conn, error) {
+	if p.cfg.BondMode != "" && !p.preferBackup.Load() {
 		live := p.livePaths()
-		if len(live)>1 {
-			if p.cfg.BondMode=="stripe" { return openBond(live) }
-			start := int(p.next.Add(1)%uint64(len(live)))
-			for i := range live {
-				if st,err:=live[(start+i)%len(live)].OpenStream(); err==nil { return st,nil }
+		if len(live) > 1 {
+			if p.cfg.BondMode == "stripe" {
+				if b, err := openBond(live); err == nil {
+					return b, nil
+				}
+				// No application bytes were sent. Retry via a single live stream.
+			} else {
+				start := int(p.next.Add(1) % uint64(len(live)))
+				best := start
+				score := live[start].loadScore()
+				for i := 1; i < len(live); i++ {
+					j := (start + i) % len(live)
+					if n := live[j].loadScore(); n < score {
+						score, best = n, j
+					}
+				}
+				if st, err := live[best].OpenStream(); err == nil {
+					return st, nil
+				}
 			}
 		}
 	}

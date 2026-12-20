@@ -149,14 +149,14 @@ async function showPeer() {
         <div class="card-head"><h3><AppIcon name="pulse" :class="{ live: running }" /> {{ $t('حامل‌های زنده') }}</h3><span class="tag">CARRIERS</span></div>
         <div v-if="sm.s && sm.s.carriers.length" class="table-wrap">
           <table>
-            <thead><tr><th>LINK</th><th>PEER</th><th>RTT</th><th>JITTER</th><th>RETRANS</th><th>UP FOR</th></tr></thead>
+            <thead><tr><th>LINK</th><th>PEER</th><th>RTT</th><th>RTT VAR</th><th>{{ $t('ارسال مجدد TCP یا افت QUIC') }}</th><th>UP FOR</th></tr></thead>
             <tbody>
               <tr v-for="(x, i) in sm.s.carriers" :key="i">
                 <td><span class="pill accent">{{ trName(x.transport) }}</span></td>
                 <td class="ltr"><b v-if="x.path">#{{x.path}} · </b>{{ x.peer }}</td>
                 <td class="num">{{ x.measured ? ms(x.rtt_ms) : '—' }}</td>
                 <td class="num">{{ x.measured ? ms(x.rtt_var_ms) : '—' }}</td>
-                <td class="num">{{ x.measured ? fa(x.retrans) : '—' }}</td>
+                <td class="num">{{ x.measured && !['kcp','dns','icmp'].includes(x.transport) ? fa(x.retrans) : '—' }}</td>
                 <td>{{ since(x.up_since) }}</td>
               </tr>
             </tbody>
@@ -191,13 +191,13 @@ async function showPeer() {
       <template v-else-if="test">
         <div v-if="(test.results || []).length" class="table-wrap">
           <table>
-            <thead><tr><th>TARGET</th><th>KIND</th><th>LOSS</th><th>MIN / AVG / MAX</th><th></th></tr></thead>
+            <thead><tr><th>TARGET</th><th>KIND</th><th>{{ $t('عدم پاسخ ICMP یا شکست اتصال TCP') }}</th><th>MIN / AVG / MAX</th><th></th></tr></thead>
             <tbody>
               <tr v-for="(x, i) in test.results" :key="i">
                 <td class="ltr">{{ x.target }}</td><td>{{ x.kind.toUpperCase() }}</td>
                 <td><span v-if="x.error" class="pill bad">{{ x.error }}</span><span v-else class="num">{{ x.sent ? fa(x.loss_pct) + pct() : '—' }}</span></td>
                 <td class="num">{{ x.avg_ms ? ms(x.min_ms) + ' / ' + ms(x.avg_ms) + ' / ' + ms(x.max_ms) : '—' }}</td>
-                <td class="faint">{{ x.comment || '' }}</td>
+                <td class="faint">{{ x.comment === 'See carrier RTT' ? $t('پینگ حامل را ببینید') : x.kind==='icmp' ? $t('ممکن است پاسخ ICMP محدود شود') : x.comment || '' }}</td>
               </tr>
             </tbody>
           </table>

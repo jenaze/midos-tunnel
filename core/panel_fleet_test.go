@@ -362,7 +362,7 @@ kernel active
 	if st.MemUsed != 1000 || st.DiskTotal != 40000 || st.Uptime != 3600 || st.Kernel != "active" {
 		t.Fatalf("stats: %+v", st)
 	}
-	if len(st.Tunnels) != 2 || st.Tunnels[0].Carriers != 2 || st.Tunnels[0].RTT != 40 || st.Tunnels[1].Active != "inactive" {
+	if len(st.Tunnels) != 2 || st.Tunnels[0].Carriers != 2 || st.Tunnels[0].RTT != 41.25 || st.Tunnels[1].Active != "inactive" {
 		t.Fatalf("tunnels: %+v", st.Tunnels)
 	}
 }

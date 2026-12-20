@@ -142,7 +142,15 @@ In the tunnel editor or a direct software link, open **باندینگ چند IP 
 
 Use one transport endpoint and 2–8 unique Iran/abroad IPv4 pairs in the same order on both ends. Repeat an IP on the single-address side. The dialer binds the Iran IP in direct mode and the abroad IP in reverse mode. Assign the source IPs locally and allow the listener port on all destination addresses. Bonding uses Mux v2 and excludes ICMP and kernel tunnels.
 
-In **مقایسهٔ واقعی تونل‌ها**, select the client tunnel with statistics enabled and start the comparison. The panel tests each path in sequence, then tests active paths together using Stripe even in Balance mode. Check RTT, download and upload separately. Shared capacity can limit gains.
+In **مقایسهٔ واقعی تونل‌ها**, select the client tunnel with statistics enabled and start the comparison. Balance tests paths individually. Stripe adds a combined test. Check RTT, download and upload separately. Shared capacity can limit gains.
+
+### Diagnosing latency under load
+
+Update the panel and both endpoints before running the new protocol lab. Select the actual forwarding hosts, then try four streams with 64 MiB per direction. Compare idle RTT with upload and download P95. The lab divides the volume across streams on one carrier. Failed TCP connects, unanswered ICMP and UDP queue drops measure different events.
+
+Select a cable in Network Design to see up to 60 recent samples. Carrier P95 describes a single snapshot. QUIC negotiates independent streams with updated peers and retains SMUX for older peers. KCP congestion control is opt-in. Leave MTU empty for defaults. Fleet stats port collision handling uses Python 3 on the node.
+
+For a warm standby, set the primary RTT threshold in ms. Zero retains disconnect-only switching. For example, with 150 ms, three two-second samples above the threshold and a standby RTT at least 20% lower shift new streams. Recovery requires six good samples and a 30-second hold. Existing streams stay on their original path.
 
 ### Build from source
 
@@ -267,14 +275,22 @@ Midos-tunnel.sh            # منوی تانل کرنلی
 
 در فرم تونل یا تنظیمات لینک نرم‌افزاری مستقیم، بخش **باندینگ چند IP · TCP** را باز کنید.
 
-- **Balance** اتصال‌های TCP جدید را به نوبت بین مسیرهای فعال توزیع می‌کند. برای تست چنداتصالی از این حالت شروع کنید.
+- **Balance** مسیر اتصال TCP جدید را با توجه به بار و کیفیت حامل انتخاب می‌کند. برای تست چنداتصالی از این حالت شروع کنید.
 - **Stripe** داده‌های یک اتصال TCP را میان مسیرها تقسیم می‌کند. این حالت آزمایشی است و کندی یا قطع یک مسیر ممکن است جریان جاری را کند یا قطع کند.
 
 یک مقصد با پورت حامل تعیین کنید و ۲ تا ۸ جفت IPv4 یکتا را با ترتیب و حالت یکسان در دو سمت وارد کنید. اگر فقط یک سمت چند IP دارد، آدرس سمت دیگر را در ردیف‌ها تکرار کنید. اگر هر دو سمت چند IP دارند، می‌توانید از دکمهٔ **ساخت همهٔ ترکیب‌ها** استفاده کنید.
 
 در حالت مستقیم، IP مبدأ روی سرور ایران و در حالت معکوس روی سرور خارج تنظیم می‌شود. آدرس‌های مبدأ باید روی سرور موجود باشند و پورت شنونده روی همهٔ آدرس‌های مقصد در دسترس باشد. باندینگ از Mux v2 استفاده می‌کند و شامل ICMP و تونل‌های کرنلی نمی‌شود.
 
-در بخش **مقایسهٔ واقعی تونل‌ها**، تونل کلاینت با آمار فعال را انتخاب کنید و **شروع مقایسه** را بزنید. پنل ابتدا هر مسیر را جداگانه و سپس مسیرهای فعال را با هم در حالت Stripe آزمایش می‌کند. این تست حتی در حالت Balance روی یک جریان تجمیعی انجام می‌شود و تنظیم سرویس را تغییر نمی‌دهد. گزارش پینگ، دانلود و آپلود را مقایسه کنید. اگر مسیرها ظرفیت مشترک داشته باشند، افزودن IP لزوماً سرعت را بیشتر نمی‌کند.
+در بخش **مقایسهٔ واقعی تونل‌ها**، تونل کلاینت با آمار فعال را انتخاب کنید و **شروع مقایسه** را بزنید. در Balance هر مسیر جداگانه سنجیده می‌شود. در Stripe یک آزمون تجمیعی هم اجرا می‌شود. گزارش پینگ، دانلود و آپلود را مقایسه کنید. اگر مسیرها ظرفیت مشترک داشته باشند، افزودن IP لزوماً سرعت را بیشتر نمی‌کند.
+
+### بررسی پینگ زیر بار
+
+پنل و هر دو سرور را به‌روز کنید. در تست مسیر، دو سرور واقعی را انتخاب کنید و ابتدا چهار جریان با حجم ۶۴ مگابایت دودویی در هر جهت را امتحان کنید. حجم بین جریان‌های یک حامل تقسیم می‌شود. پینگ عادی را با صدک ۹۵ هنگام آپلود و دانلود مقایسه کنید. شکست اتصال TCP، بی‌پاسخ ماندن ICMP و حذف از صف UDP سه رویداد متفاوت‌اند.
+
+با انتخاب کابل در طراحی شبکه، تا ۶۰ نمونهٔ اخیر را می‌بینید. صدک ۹۵ حامل‌ها مربوط به یک لحظه است. QUIC بین دو نسخهٔ جدید جریان‌های مستقل باز می‌کند و برای همتای قدیمی از SMUX استفاده می‌کند. کنترل ازدحام KCP اختیاری است. برای MTU پیش‌فرض کادر را خالی بگذارید. رفع تداخل پورت آمار روی سرور مدیریت‌شده به پایتون ۳ نیاز دارد.
+
+در فالبک، صفر یعنی جابه‌جایی فقط هنگام قطع. مثلاً اگر آستانه ۱۵۰ میلی‌ثانیه باشد، پس از سه نمونهٔ متوالی با فاصلهٔ دو ثانیه بالاتر از آستانه، در صورتی که پینگ پشتیبان دست‌کم ۲۰٪ کمتر باشد، اتصال‌های جدید به پشتیبان می‌روند. بازگشت به مسیر اصلی به شش نمونهٔ مناسب و حداقل ۳۰ ثانیه زمان نیاز دارد. اتصال‌های قبلی روی مسیر خود باقی می‌مانند.
 
 ### ساخت از سورس
 

@@ -921,13 +921,26 @@ mv -f "$T" ` + remoteBin + "\n" + unit + restart
 // ---------------------------------------------------------------------------
 
 type nodeTunnel struct {
-	Standby int `json:"standby,omitempty"`
-	Paths map[int]float64 `json:"paths,omitempty"` // 1-based carrier ID to RTT in ms, zero if unmeasured
-	Name     string  `json:"name"`
-	Active   string  `json:"active"`
-	Carriers int     `json:"carriers"`
-	RTT      float64 `json:"rtt_ms,omitempty"`
-	Bytes    uint64  `json:"bytes,omitempty"` // moved since the relay started
+	History    []qualityPoint  `json:"history,omitempty"`
+	Variation  float64         `json:"rtt_var_ms,omitempty"`
+	QUICSent   uint64          `json:"quic_sent,omitempty"`
+	QUICLost   uint64          `json:"quic_lost,omitempty"`
+	TCPRetrans uint64          `json:"tcp_retrans,omitempty"`
+	Sampled    bool            `json:"sampled"`
+	OnBackup   bool            `json:"on_backup,omitempty"`
+	Drops      uint64          `json:"udp_queue_drops"`
+	MinRTT     float64         `json:"min_ms,omitempty"`
+	MaxRTT     float64         `json:"max_ms,omitempty"`
+	Median     float64         `json:"median_ms,omitempty"`
+	P95        float64         `json:"p95_ms,omitempty"`
+	RTTs       []float64       `json:"carrier_rtts,omitempty"`
+	Standby    int             `json:"standby,omitempty"`
+	Paths      map[int]float64 `json:"paths,omitempty"` // 1-based carrier ID to RTT in ms, zero if unmeasured
+	Name       string          `json:"name"`
+	Active     string          `json:"active"`
+	Carriers   int             `json:"carriers"`
+	RTT        float64         `json:"rtt_ms,omitempty"`
+	Bytes      uint64          `json:"bytes,omitempty"` // moved since the relay started
 }
 
 type nodeStats struct {
@@ -950,10 +963,19 @@ type nodeStats struct {
 }
 
 type rawSample struct {
+	history     map[string][]qualityPoint
 	busy, total uint64
 	rx, tx      uint64
 	at          time.Time
 }
+
+// Older nodes may lack Python. The fallback accepts the exact indentation
+// emitted by MarshalIndent for a top-level field only.
+const statsAddressScript = `if command -v python3 >/dev/null; then
+  python3 -c 'import json,sys; print(json.load(sys.stdin).get("stats_listen",""))' <"$f" 2>/dev/null
+else
+  sed -n 's/^  "stats_listen": *"\(127\.0\.0\.1:[0-9]*\)".*/\1/p' "$f"
+fi`
 
 const statsScript = `export LC_ALL=C
 echo "cpu $(head -1 /proc/stat)"
@@ -969,8 +991,10 @@ for f in /etc/Midos-tunnel/tunnels/*.json; do
   a=$(systemctl is-active "midos-tunnel@$n" 2>/dev/null)
   [ "$a" = active ] || { o=$(systemctl is-active "midos-veil@$n" 2>/dev/null); [ "$o" = active ] && a=$o; }
   j=""
-  st=$(grep -o '"stats_listen": *"[^"]*"' "$f" | sed 's/.*"\([^"]*\)"$/\1/')
-  if [ "$a" = active ] && [ -n "$st" ]; then j=$(curl -s -m 1 "http://$st/stats" 2>/dev/null | tr -d '\n'); fi
+  st=$(` + statsAddressScript + `)
+  if [ "$a" = active ] && [ "$(echo "$st" | grep -Ex '127\.0\.0\.1:[0-9]{1,5}')" = "$st" ] && [ -n "$st" ]; then
+    j=$(curl -q --noproxy '*' -fsS -m 1 "http://$st/stats" 2>/dev/null | tr -d '\n')
+  fi
   echo "tun $n $a $j"
 done
 [ -f /etc/Midos-tunnel/config ] && echo "kernel $(systemctl is-active Midos-tunnel.service 2>/dev/null)"
@@ -1033,23 +1057,8 @@ func parseStats(out string, prev *rawSample, now time.Time) (nodeStats, rawSampl
 			t := nodeTunnel{Name: f[1], Active: f[2]}
 			if len(f) > 3 {
 				var d statsDoc
-				if json.Unmarshal([]byte(strings.Join(f[3:], " ")), &d) == nil {
-					t.Carriers = len(d.Carriers)
-					t.Bytes = bytesFromStats(&d)
-					for _, c := range d.Carriers {
-						if c.Standby { t.Standby++ }
-					if c.Path > 0 && c.Path <= maxPaths {
-						if t.Paths == nil {
-							t.Paths = make(map[int]float64)
-						}
-						if prev, ok := t.Paths[c.Path]; !ok || prev == 0 || (c.RTTms > 0 && c.RTTms < prev) {
-							t.Paths[c.Path] = c.RTTms
-						}
-					}
-						if c.RTTms > 0 && (t.RTT == 0 || c.RTTms < t.RTT) {
-							t.RTT = c.RTTms
-						}
-					}
+				if json.Unmarshal([]byte(strings.Join(f[3:], " ")), &d) == nil && (d.Name == "" || !strings.HasPrefix(t.Name, "fl-") || d.Name == t.Name) {
+					t.record(d)
 				}
 			}
 			st.Tunnels = append(st.Tunnels, t)
@@ -1083,6 +1092,7 @@ func parseStats(out string, prev *rawSample, now time.Time) (nodeStats, rawSampl
 			}
 		}
 	}
+	appendQuality(&st, prev, &cur)
 	return st, cur
 }
 
@@ -1277,6 +1287,7 @@ func fleetDirectConfigs(l topoLink, name, iranHost, kharejHost string) (ic, kc *
 	}
 	c := &Config{
 		Mode: "client", Reverse: l.Reverse, PSK: randomToken(24), Name: name,
+		KCPControl: l.KCPControl, KCPMTU: l.KCPMTU,
 		BondMode: l.BondMode, BondPaths: l.BondPaths,
 		Preset: firstNonEmpty(l.Preset, "balance"), Carriers: carriers, MuxVersion: l.MuxVersion,
 		ServerName: firstNonEmpty(strings.TrimSpace(l.ServerName), "www.cloudflare.com"), Fingerprint: "chrome", Insecure: true,
@@ -1313,6 +1324,9 @@ func fleetDirectConfigs(l topoLink, name, iranHost, kharejHost string) (ic, kc *
 	p, open, err := peerConfig(ic, iranHost)
 	if err != nil {
 		return nil, nil, nil, nil, err
+	}
+	if l.Reverse && tr == "ws" {
+		p.Endpoints[0].Transport = "ws"
 	}
 	if kc, err = validated(p); err != nil {
 		return nil, nil, nil, nil, err
@@ -1395,6 +1409,42 @@ finish() {
 trap finish EXIT
 cat > "$work/new"
 chmod 600 "$work/new"
+# Allocate against configured services too, including stopped peers.
+if command -v python3 >/dev/null && grep -q '"stats_listen"' "$work/new"; then
+  command -v flock >/dev/null && { exec 9>"$dir/.stats.lock"; flock -w 15 9 || exit 1; }
+  python3 - "$work/new" "$file" <<'STATS'
+import glob,json,os,socket,sys
+new,current=sys.argv[1:]
+blocked=set()
+for rule in "%[2]s".split():
+    ports=rule.split("-")
+    blocked.update(range(int(ports[0]),int(ports[-1])+1))
+with open(new) as h: cfg=json.load(h)
+addr=cfg.get("stats_listen","")
+if addr.startswith("127.0.0.1:"):
+    used=set()
+    own=""
+    for path in glob.glob(os.path.join(os.path.dirname(current),"*.json")):
+        try:
+            with open(path) as h: old=json.load(h).get("stats_listen","")
+        except (ValueError,OSError): continue
+        if path==current: own=old
+        else: used.add(old)
+    start=int(addr.split(":")[1])
+    for port in [start]+list(range(38000,39900)):
+        candidate="127.0.0.1:"+str(port)
+        if candidate in used or port in blocked: continue
+        if candidate!=own:
+            try:
+                with socket.socket() as sock: sock.bind(("127.0.0.1",port))
+            except OSError: continue
+        if candidate!=addr:
+            cfg["stats_listen"]=candidate
+            with open(new,"w") as h: json.dump(cfg,h,indent=2)
+        break
+    else: raise SystemExit("no available stats port")
+STATS
+fi
 "$BIN" -config "$work/new" -check
 if [ -f "$file" ]; then cp -p "$file" "$work/old"; fi
 if systemctl is-active --quiet "$unit"; then active=1; fi
@@ -1872,12 +1922,14 @@ func cableSettings(l, req topoLink) topoLink {
 	if l.Kind == "kernel" {
 		l.Fallback = nil
 		l.Mode = firstNonEmpty(req.Mode, "esp")
+		l.KCPControl, l.KCPMTU = false, 0
 		l.BondMode, l.BondPaths = "", nil
 		l.Transport, l.Port, l.Reverse, l.Preset, l.Carriers, l.MuxVersion = "", 0, false, "", 0, 0
 		l.cableStealth = cableStealth{}
 		return l
 	}
 	l.Mode = ""
+	l.KCPControl, l.KCPMTU = req.KCPControl, req.KCPMTU
 	l.BondMode, l.BondPaths = req.BondMode, req.BondPaths
 	l.Transport, l.Port, l.Reverse = firstNonEmpty(req.Transport, "tls"), req.Port, req.Reverse
 	l.Preset, l.Carriers, l.MuxVersion = firstNonEmpty(req.Preset, "balance"), req.Carriers, req.MuxVersion

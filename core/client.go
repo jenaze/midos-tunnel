@@ -19,8 +19,9 @@ import (
 
 // session is one multiplexed carrier.
 type session struct {
-	*smux.Session
-	c *carrier
+	streamMux
+	c       *carrier
+	rtt     atomic.Int64
 	penalty atomic.Int64
 }
 
@@ -35,10 +36,11 @@ type session struct {
 // slot whose carrier died. In reverse mode the server opens the carriers, and
 // the pool simply uses whichever of them are alive.
 type carrierPool struct {
-	standby *carrierPool
-	onBackup atomic.Bool
-	cfg  *Config
-	next atomic.Uint64
+	standby      *carrierPool
+	onBackup     atomic.Bool
+	preferBackup atomic.Bool
+	cfg          *Config
+	next         atomic.Uint64
 
 	mu       sync.Mutex
 	slots    []*session   // dialing: one per configured carrier
@@ -100,7 +102,7 @@ func smuxConfig(cfg *Config) *smux.Config {
 }
 
 // stream returns a multiplexed stream on a live carrier.
-func (p *carrierPool) stream() (*smux.Stream, error) {
+func (p *carrierPool) stream() (net.Conn, error) {
 	if p.standby != nil {
 		return p.preferredStream()
 	}
@@ -131,7 +133,7 @@ func (p *carrierPool) stream() (*smux.Stream, error) {
 }
 
 // tryOpen opens a stream on the slot's carrier if it is alive.
-func (p *carrierPool) tryOpen(idx int) *smux.Stream {
+func (p *carrierPool) tryOpen(idx int) net.Conn {
 	p.mu.Lock()
 	s := p.slots[idx]
 	p.mu.Unlock()
@@ -140,8 +142,10 @@ func (p *carrierPool) tryOpen(idx int) *smux.Stream {
 	}
 	st, err := s.OpenStream()
 	if err != nil {
-		// the session answered but refused a stream: treat it as dead
-		_ = s.Close()
+		// A native connection can be at its stream limit and still healthy.
+		if _, native := s.streamMux.(*nativeMux); !native {
+			_ = s.Close()
+		}
 		return nil
 	}
 	return st
@@ -150,17 +154,19 @@ func (p *carrierPool) tryOpen(idx int) *smux.Stream {
 // newSession puts the multiplexer on an authenticated carrier this side uses
 // to open streams.
 func newSession(cfg *Config, c *carrier) (*session, error) {
-	ns, err := smux.Client(c, smuxConfig(cfg))
+	ns, err := carrierMux(c, cfg, true)
 	if err != nil {
 		_ = c.Close()
 		return nil, err
 	}
 	c.standby = cfg.standbyPath
 	stats.addCarrier(c)
-	s := &session{Session: ns, c: c}
+	s := &session{streamMux: ns, c: c}
 	go func() {
 		defer stats.removeCarrier(c)
-		ticker := time.NewTicker(2*time.Second)
+		var last uint64
+		var measured bool
+		ticker := time.NewTicker(2 * time.Second)
 		defer ticker.Stop()
 		for {
 			select {
@@ -168,11 +174,18 @@ func newSession(cfg *Config, c *carrier) (*session, error) {
 				return
 			case <-ticker.C:
 				link := c.link()
-				if link.known && link.RTTms > 0 {
-					// Bound the RTT bias so a fast but busy path cannot take every stream.
-					ms := min(int64(link.RTTms + link.RTTVar), 250)
-					s.penalty.Store((3*s.penalty.Load()+ms+2)/4)
+				if !link.known || link.RTTms <= 0 {
+					s.rtt.Store(0)
+					continue
 				}
+				s.rtt.Store(max(1, int64(link.RTTms+0.5)))
+				// Penalize new retransmissions, not a lifetime total.
+				ms := min(int64(link.RTTms+link.RTTVar), 1000)
+				if measured && link.Retrans > last {
+					ms += int64(min(link.Retrans-last, 20)) * 10
+				}
+				last, measured = link.Retrans, true
+				s.penalty.Store((3*s.penalty.Load() + ms + 2) / 4)
 			}
 		}
 	}()
@@ -205,11 +218,11 @@ func (p *carrierPool) addAccepted(s *session) {
 	p.mu.Unlock()
 }
 
-func (p *carrierPool) acceptedStream() (*smux.Stream, error) {
+func (p *carrierPool) acceptedStream() (net.Conn, error) {
 	return p.acceptedUntil(time.Now().Add(reverseWait))
 }
 
-func (p *carrierPool) acceptedUntil(deadline time.Time) (*smux.Stream, error) {
+func (p *carrierPool) acceptedUntil(deadline time.Time) (net.Conn, error) {
 	for {
 		p.mu.Lock()
 		live := p.accepted[:0]
@@ -238,6 +251,9 @@ func (p *carrierPool) acceptedUntil(deadline time.Time) (*smux.Stream, error) {
 		if s != nil {
 			if st, err := s.OpenStream(); err == nil {
 				return st, nil
+			}
+			if _, native := s.streamMux.(*nativeMux); native {
+				return nil, errors.New("QUIC stream unavailable")
 			}
 			_ = s.Close()
 			continue
@@ -380,6 +396,9 @@ func runClient(cfg *Config) error {
 	if cfg.Standby != nil {
 		pool.standby = newCarrierPool(cfg.Standby)
 		defer pool.standby.closeAll()
+		if cfg.FailoverRTT > 0 {
+			go pool.watchQuality()
+		}
 	}
 	go serveStats(cfg, pool)
 
@@ -456,7 +475,7 @@ func pipe(a, b io.ReadWriteCloser) {
 }
 
 // Start at a rotating offset so equal loads share new connections.
-func (p *carrierPool) bestReady(start int) *smux.Stream {
+func (p *carrierPool) bestReady(start int) net.Conn {
 	best, count := -1, int(^uint(0)>>1)
 	p.mu.Lock()
 	for i := range p.slots {

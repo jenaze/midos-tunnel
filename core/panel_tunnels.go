@@ -692,17 +692,22 @@ func (s *panelServer) handleTunnelTest(w http.ResponseWriter, r *http.Request) {
 	if c.dials() {
 		seen := map[string]bool{}
 		for _, ep := range c.Endpoints {
-			host, _, _ := net.SplitHostPort(ep.Server)
+			host, _, err := net.SplitHostPort(ep.Server)
+			if ep.Transport == "icmp" {
+				host = ep.Server
+			} else if err != nil {
+				continue
+			}
 			if !seen[host] {
 				seen[host] = true
 				results = append(results, s.icmpPing(host))
 			}
 			switch ep.Transport {
-			case "tls", "ws", "tcp":
+			case "tls", "ws", "tcp", "ssh", "grpc", "stealth":
 				results = append(results, tcpConnectTest(ep.Server))
 			default:
 				results = append(results, pingResult{Target: ep.Server, Kind: ep.Transport,
-					Comment: "a UDP transport has no connection to time; see the carrier RTT"})
+					Comment: "See carrier RTT"})
 			}
 		}
 	}
@@ -743,6 +748,7 @@ func peerConfig(c *Config, host string) (*Config, []string, error) {
 		ServerName: c.ServerName, Fingerprint: c.Fingerprint, Insecure: true,
 		BondMode: c.BondMode, BondPaths: c.BondPaths, Carriers: c.Carriers, Host: c.Host, WSPath: c.WSPath, GRPCService: c.GRPCService,
 		TLSFragment: c.TLSFragment, Shape: c.Shape, RotateSec: c.RotateSec,
+		KCPControl: c.KCPControl, KCPMTU: c.KCPMTU,
 		KCPDataShards: c.KCPDataShards, KCPParityShards: c.KCPParityShards,
 		ProxyProtocol: c.ProxyProtocol, StallSec: c.StallSec,
 		// both ends must speak the same multiplexer version, and both take

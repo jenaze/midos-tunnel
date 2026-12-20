@@ -10,8 +10,6 @@ import (
 	"math/rand"
 	"net"
 	"time"
-
-	"github.com/xtaci/smux"
 )
 
 func runServer(cfg *Config) error {
@@ -98,7 +96,7 @@ func rejectSlowly(c *carrier, err error) {
 // streams until the carrier dies.
 func serveCarrier(cfg *Config, c *carrier, allowed, allowedUDP map[uint16]string) {
 	defer c.Close()
-	sess, err := smux.Server(c, smuxConfig(cfg))
+	sess, err := carrierMux(c, cfg, false)
 	if err != nil {
 		log.Printf("mux for %s: %v", c.ep.Server, err)
 		return
@@ -160,7 +158,7 @@ func openTLSSession(cfg *Config, raw net.Conn, tc *tls.Config) (net.Conn, error)
 // taken for a plain tunnel client; it delays only that client's first session.
 const wsSniffWait = 700 * time.Millisecond
 
-func handleStream(cfg *Config, st *smux.Stream, allowed, allowedUDP map[uint16]string) {
+func handleStream(cfg *Config, st net.Conn, allowed, allowedUDP map[uint16]string) {
 	_ = st.SetReadDeadline(time.Now().Add(10 * time.Second))
 	kind, port, user, err := readStreamOpen(st)
 	if err == nil && kind == kindBond {

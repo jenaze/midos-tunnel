@@ -38,20 +38,22 @@ type topoNode struct {
 }
 
 type topoLink struct {
-	Fallback *fallbackRoute `json:"fallback,omitempty"`
-	ID        string `json:"id"`
-	A         string `json:"a"`
-	B         string `json:"b"`
-	Kind      string `json:"kind"` // direct, kernel
-	Transport string `json:"transport,omitempty"`
-	Port      int    `json:"port,omitempty"`
-	Ports     string `json:"ports,omitempty"`
-	UDPPorts  string `json:"udp_ports,omitempty"`
-	Reverse   bool   `json:"reverse,omitempty"`
-	Preset    string `json:"preset,omitempty"`
-	BondMode string `json:"bond_mode,omitempty"`
-	BondPaths []BondPath `json:"bond_paths,omitempty"`
-	Carriers int    `json:"carriers,omitempty"`
+	Fallback   *fallbackRoute `json:"fallback,omitempty"`
+	ID         string         `json:"id"`
+	A          string         `json:"a"`
+	B          string         `json:"b"`
+	Kind       string         `json:"kind"` // direct, kernel
+	Transport  string         `json:"transport,omitempty"`
+	Port       int            `json:"port,omitempty"`
+	Ports      string         `json:"ports,omitempty"`
+	UDPPorts   string         `json:"udp_ports,omitempty"`
+	Reverse    bool           `json:"reverse,omitempty"`
+	KCPControl bool           `json:"kcp_control,omitempty"`
+	KCPMTU     int            `json:"kcp_mtu,omitempty"`
+	Preset     string         `json:"preset,omitempty"`
+	BondMode   string         `json:"bond_mode,omitempty"`
+	BondPaths  []BondPath     `json:"bond_paths,omitempty"`
+	Carriers   int            `json:"carriers,omitempty"`
 	// direct cables: the multiplexer version both ends use (0 or 1 = v1, 2)
 	MuxVersion int `json:"mux_version,omitempty"`
 	cableStealth

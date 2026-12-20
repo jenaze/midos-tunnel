@@ -173,8 +173,7 @@ func listenDNS(psk, bind string) (*dnsConn, error) {
 		return nil, err
 	}
 	if u, ok := c.(*net.UDPConn); ok {
-		_ = u.SetReadBuffer(4 << 20)
-		_ = u.SetWriteBuffer(4 << 20)
+		tuneDatagramBuffers(u)
 	}
 	return &dnsConn{c: c, tag: dnsTag(psk), response: true}, nil
 }
@@ -191,8 +190,7 @@ func dialDNS(psk, server string, src ...string) (*dnsConn, net.Addr, error) {
 		return nil, nil, err
 	}
 	if u, ok := c.(*net.UDPConn); ok {
-		_ = u.SetReadBuffer(4 << 20)
-		_ = u.SetWriteBuffer(4 << 20)
+		tuneDatagramBuffers(u)
 	}
 	return &dnsConn{c: c, tag: dnsTag(psk), response: false}, raddr, nil
 }

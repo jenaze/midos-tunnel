@@ -134,7 +134,7 @@ async function submit() {
   const list = rows.value.map((r, i) => ({ r, i })).filter(({ r }) => r.node);
   const links = list.map(({ r, i }) => ({
     a: f.iran, b: r.node, kind: f.kind, reverse: f.reverse, transport: f.transport, mode: f.mode,
-    port: perRowPort.value ? carrierPort(r, i) : Number(f.port) || 0, preset: f.preset, carriers: Number(f.carriers) || 0, mux_version: Number(f.mux_version) || 1,
+    port: perRowPort.value ? carrierPort(r, i) : Number(f.port) || 0, preset: f.preset, kcp_control: !!f.kcp_control, kcp_mtu: f.kcp_mtu || 0, carriers: Number(f.carriers) || 0, mux_version: Number(f.mux_version) || 1,
     ports: r.ports, udp_ports: r.udp, fallback: kernel.value ? undefined : r.fallback,
     server_name: f.server_name, tls_fragment: f.tls_fragment, rotate_sec: Number(f.rotate_sec) || 0, decoy: f.decoy, camouflage: f.camouflage, pad: f.pad,
   }));

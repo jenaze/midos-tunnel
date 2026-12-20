@@ -6,7 +6,8 @@ import (
 )
 
 type fallbackRoute struct {
-	Node string `json:"node"` // empty means the original service host
+	RTT       int    `json:"rtt_ms,omitempty"`
+	Node      string `json:"node"` // empty means the original service host
 	Transport string `json:"transport"`
 	Port int `json:"port"`
 }
@@ -49,7 +50,10 @@ func checkFallbacks(t topology) error {
 		if !ok || roleOf(t,n)!="kharej" || f.Node!="" && n.Kind!="kharej" {
 			return errors.New("سرور پشتیبان باید یک سرور خارج باشد")
 		}
-		if f.Port<1 || f.Port>65535 || !transports[f.Transport] || f.Transport=="icmp" || f.Transport=="ssh" {
+		if f.RTT < 0 || f.RTT > 60000 {
+			return errors.New("invalid failover RTT")
+		}
+		if f.Port < 1 || f.Port > 65535 || !transports[f.Transport] || f.Transport == "icmp" || f.Transport == "ssh" {
 			return errors.New("پروتکل یا پورت پشتیبان معتبر نیست")
 		}
 		host := n.ID
@@ -76,8 +80,11 @@ func attachStandby(l topoLink, ic *Config, ir, kh string) (*Config, []string, []
 		// peerConfig infers TLS from a shared TLS/WS listener.
 		k.Endpoints[0].Transport = f.Transport
 	}
+	ic.FailoverRTT = f.RTT
 	ic.Standby = b
-	if err := ic.normalize(); err != nil { return nil,nil,nil,err }
+	if err := ic.normalize(); err != nil {
+		return nil, nil, nil, err
+	}
 	var extra []string
 	if l.Reverse { extra=[]string{fmt.Sprintf("%d/%s",f.Port,carrierProto(f.Transport))} }
 	return k,extra,open,nil

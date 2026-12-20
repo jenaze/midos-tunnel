@@ -25,7 +25,8 @@ export function standbyStatus(l, byId) {
   if (!l?.fallback || !l.tunnel) return '';
   const ir = [byId[l.a], byId[l.b]].find(n => n?.role === 'iran' || n?.kind === 'iran');
   const row = ir?.stats?.tunnels?.find(x => x.name === l.tunnel);
-  if (!row || ir.stats.error || row.active !== 'active') return '';
+  if (!row || row.sampled === false || ir.stats.error || row.active !== 'active') return '';
+  if (row.on_backup && row.standby) return t('پشتیبان فعال');
   if (!row.standby) return t('پشتیبان قطع');
   return row.carriers > row.standby ? t('پشتیبان آماده') : t('پشتیبان فعال');
 }
@@ -52,15 +53,18 @@ export function cableState(l, byId) {
   return ts.some((t) => t.carriers > 0) ? 'up' : 'warn';
 }
 
-export function cableRtt(l, byId) {
+export function cableStats(l, byId) {
   if (l.kind !== 'direct' || !l.tunnel) return null;
-  let best = null;
-  for (const id of [l.a, l.b]) {
-    const n = byId[id];
-    const t = n && n.stats && (n.stats.tunnels || []).find((x) => x.name === l.tunnel);
-    if (t && t.rtt_ms && (best == null || t.rtt_ms < best)) best = t.rtt_ms;
-  }
-  return best;
+  const ends = [byId[l.a], byId[l.b]].filter(Boolean);
+  const ir = ends.find(n => n.kind === 'iran' || n.role === 'iran');
+  const read = n => !n?.stats?.error && n?.stats?.tunnels?.find(r => r.name === l.tunnel && r.sampled !== false);
+  // The Iran client knows which pool is selected. The primary server does
+  // not see a standby hosted on another machine.
+  return read(ir) || (!l.fallback && ends.map(read).find(r=>r?.rtt_ms)) || null;
+}
+
+export function cableRtt(l, byId) {
+  return cableStats(l, byId)?.rtt_ms || null;
 }
 
 export function cableKindText(l, kernelModes) {
@@ -82,7 +86,7 @@ export function fleetTunnels(fleet) {
     .map((l) => {
       const [iran, kharej] = byId[l.a].role === 'kharej' ? [byId[l.b], byId[l.a]] : [byId[l.a], byId[l.b]];
       return { id: l.id, name: l.kind === 'kernel' ? 'kernel' : l.tunnel, from: nodeName(iran), to: nodeName(kharej),
-        kind: [cableKindText(l, KERNEL_MODES), standbyStatus(l, byId)].filter(Boolean).join(' · '), st: cableState(l, byId), rtt: cableRtt(l, byId),
+        kind: [cableKindText(l, KERNEL_MODES), standbyStatus(l, byId)].filter(Boolean).join(' · '), st: cableState(l, byId), rtt: cableRtt(l, byId), quality: cableStats(l, byId),
         ports: portPairs(l.ports), udp: portPairs(l.udp_ports) };
     });
 }
